@@ -3012,8 +3012,10 @@ const MovieCard = React.memo<{
         <h4 className="font-bold text-[11px] sm:text-xs uppercase truncate text-white group-hover:text-cyan-400 transition-colors">
           {movie.title}
         </h4>
-        <div className="flex items-center justify-between mt-1 text-[10px] text-white/50 font-bold">
-          <span className="uppercase">{movie.year && movie.year !== 'N/A' && movie.year !== '0' ? movie.year : ''}</span>
+        <div className="flex items-center justify-between gap-2 mt-1 text-[10px] text-white/50 font-bold">
+          {movie.year && movie.year !== 'N/A' && movie.year !== '0' ? (
+            <span className="uppercase">{movie.year}</span>
+          ) : <span />}
           {movie.mediaType === 'series' ? (
             <span className="text-purple-400 font-mono text-[9px]">TV SHOW</span>
           ) : (
