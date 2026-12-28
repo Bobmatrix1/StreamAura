@@ -117,6 +117,27 @@ if os.getenv("SPOTIFY_CLIENT_ID"):
 # CORS
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
+def _cors_headers(request: Request) -> dict:
+    """Explicit CORS headers for responses produced outside CORSMiddleware (e.g. 500 errors)."""
+    origin = request.headers.get("origin")
+    return {
+        "Access-Control-Allow-Origin": origin or "*",
+        "Access-Control-Allow-Credentials": "true",
+        "Access-Control-Allow-Methods": "DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT, QUERY",
+        "Access-Control-Allow-Headers": "*",
+        "Vary": "Origin",
+    }
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    """Starlette's ServerErrorMiddleware runs outside CORSMiddleware, so 500s must carry CORS manually."""
+    traceback.print_exc()
+    return JSONResponse(
+        status_code=500,
+        content={"success": False, "error": "The extraction server is temporarily busy. Please try again in a moment."},
+        headers=_cors_headers(request),
+    )
+
 @app.get("/health")
 @app.get("/api/health")
 async def health_check():
@@ -151,7 +172,7 @@ async def resolve_canonical_url(url: str) -> str:
     ]
     if any(sd in url.lower() for sd in short_domains):
         try:
-            async with httpx.AsyncClient(follow_redirects=True, timeout=8.0) as client:
+            async with httpx.AsyncClient(follow_redirects=True, timeout=3.0) as client:
                 headers = {
                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -174,9 +195,9 @@ async def extract_tiktok_direct(url: str):
     try:
         canonical_url = await resolve_canonical_url(url)
         # Try both the original and canonical URLs against TikWM
-        for target_url in [canonical_url, url]:
+        for target_url in dict.fromkeys([canonical_url, url]):
             try:
-                async with httpx.AsyncClient(timeout=12.0) as client:
+                async with httpx.AsyncClient(timeout=6.0) as client:
                     headers = {
                         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
                         "Accept": "application/json, text/plain, */*"
@@ -305,7 +326,7 @@ async def extract_youtube_rapidapi(url: str):
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
             resp = await client.get(
                 f"https://{host}/youtube/v3/video/details",
                 params={"videoId": video_id},
@@ -415,8 +436,8 @@ async def extract_instagram_rapidapi(url: str, shortcode: str = ""):
         ("instagram-downloader-reels-and-posts.p.rapidapi.com", "GET", "https://instagram-downloader-reels-and-posts.p.rapidapi.com/download", {"url": url}),
     ])
 
-    async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
-        for host, method, ep_url, payload in candidate_endpoints:
+    async with httpx.AsyncClient(timeout=4.0, follow_redirects=True) as client:
+        for host, method, ep_url, payload in candidate_endpoints[:6]:
             headers = {
                 "X-RapidAPI-Key": rapidapi_key,
                 "X-RapidAPI-Host": host,
@@ -529,7 +550,7 @@ async def extract_instagram_direct(url: str):
                     "Origin": "https://www.instagram.com",
                     "Accept": "*/*"
                 }
-                async with httpx.AsyncClient(timeout=8.0, follow_redirects=True, headers=headers) as client:
+                async with httpx.AsyncClient(timeout=4.0, follow_redirects=True, headers=headers) as client:
                     # Initialize cookie jar
                     r_init = await client.get("https://www.instagram.com/")
                     cookies = dict(client.cookies)
@@ -574,7 +595,7 @@ async def extract_instagram_direct(url: str):
         if shortcode:
             try:
                 embed_url = f"https://www.instagram.com/p/{shortcode}/embed/captioned/"
-                async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
+                async with httpx.AsyncClient(timeout=4.0, follow_redirects=True) as client:
                     headers = {
                         "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1",
                         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -631,7 +652,7 @@ async def extract_facebook_direct(url: str):
         }
         
         # Method 1: High-speed extraction service for Facebook videos, reels & stories
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True, headers=headers) as client:
+        async with httpx.AsyncClient(timeout=6.0, follow_redirects=True, headers=headers) as client:
             r = await client.post('https://getmyfb.com/process', data={'id': canonical_url, 'locale': 'en'})
             if r.status_code == 200 and '<section class="results">' in r.text:
                 title_m = re.search(r'<figcaption class="results-item-text">\s*(.*?)\s*</figcaption>', r.text, re.DOTALL)
@@ -700,7 +721,7 @@ async def extract_facebook_direct(url: str):
                     }
                     
         # Method 2: Fallback direct page regex parser
-        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=4.0, follow_redirects=True) as client:
             resp = await client.get(canonical_url, headers={
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -746,7 +767,7 @@ async def extract_twitter_direct(url: str):
         title = "Twitter / X Video"
         author = "Twitter Creator"
         
-        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=5.0, follow_redirects=True) as client:
             try:
                 r_oembed = await client.get(f"https://publish.twitter.com/oembed?url={urllib.parse.quote(clean_url)}")
                 if r_oembed.status_code == 200:
@@ -1030,7 +1051,7 @@ async def extract_apple_music_direct(url: str):
         artwork = ""
         duration_ms = 0
         
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
             # 1. Try iTunes Lookup
             id_match = re.search(r'[\?\&]i=(\d+)', url) or re.search(r'/song/[^/]+/(\d+)', url)
             if id_match:
@@ -1142,7 +1163,7 @@ async def extract_spotify_direct(url: str):
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
         }
 
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
             # 1. Primary Method: Embed Endpoint (Bulletproof in deployed/cloud environments)
             if item_id:
                 try:
@@ -1263,7 +1284,7 @@ async def extract_deezer_direct(url: str):
         if m_id:
             track_id = m_id.group(1)
         else:
-            async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+            async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
                 r_redir = await client.get(url)
                 m_redir = re.search(r'/track/(\d+)', str(r_redir.url))
                 if m_redir:
@@ -1272,7 +1293,7 @@ async def extract_deezer_direct(url: str):
         if not track_id:
             return None
 
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
             r_dz = await client.get(f"https://api.deezer.com/track/{track_id}")
             if r_dz.status_code == 200:
                 d = r_dz.json()
@@ -1322,7 +1343,7 @@ async def extract_soundcloud_direct(url: str):
         cover = ""
         duration_sec = 0
 
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
             oe_url = f"https://soundcloud.com/oembed?url={urllib.parse.quote(url)}&format=json"
             r_oe = await client.get(oe_url)
             if r_oe.status_code == 200:
@@ -1382,7 +1403,20 @@ async def try_smvd_api(url: str, platform: str):
         return None, None
         
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async def _smvd_request():
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                return await _smvd_fetch(client, smvd_url, smvd_key, url, platform)
+        return await asyncio.wait_for(_smvd_request(), timeout=8.0)
+    except asyncio.TimeoutError:
+        print("SMVD API timed out; falling back to direct extractors.")
+        return None, 504
+    except Exception as e:
+        print(f"SMVD API Request Exception: {str(e)}")
+        return None, 500
+
+
+async def _smvd_fetch(client, smvd_url, smvd_key, url, platform):
+    try:
             headers = {
                 "Content-Type": "application/json",
                 "Accept": "application/json",
@@ -1390,19 +1424,19 @@ async def try_smvd_api(url: str, platform: str):
                 "x-api-key": smvd_key,
                 "Authorization": f"Bearer {smvd_key}"
             }
-            
+        
             payload = {
                 "url": url,
                 "video_url": url,
                 "type": platform.lower(),
                 "with_metadata": True
             }
-            
+        
             endpoint = f"{smvd_url.rstrip('/')}/info"
             print(f"Attempting SMVD Info: {endpoint}...")
-            
+        
             response = await client.post(endpoint, json=payload, headers=headers)
-            
+        
             if response.status_code not in [200, 201]:
                 print(f"SMVD Info failed ({response.status_code}), trying /download/video...")
                 endpoint = f"{smvd_url.rstrip('/')}/download/video"
@@ -1410,14 +1444,14 @@ async def try_smvd_api(url: str, platform: str):
 
             if response.status_code in [200, 201]:
                 result = response.json()
-                
+            
                 if isinstance(result, dict) and (result.get("formats") or result.get("url")):
                     info = result
                     formats = []
                     seen_qualities = set()
-                    
+                
                     raw_formats = info.get("formats") or info.get("media") or []
-                    
+                
                     for f in raw_formats:
                         url_val = f.get("url")
                         if not url_val: continue
@@ -1425,12 +1459,12 @@ async def try_smvd_api(url: str, platform: str):
                         note = f.get("format_note")
                         ext = f.get("ext", "mp4").upper()
                         is_audio = f.get('vcodec') == 'none' or 'audio' in str(res).lower()
-                        
+                    
                         quality = str(note or res or "STD")
                         q_key = f"{quality}_{ext}_{'A' if is_audio else 'V'}"
                         if q_key in seen_qualities: continue
                         seen_qualities.add(q_key)
-                        
+                    
                         formats.append({
                             "quality": quality,
                             "format": ext,
@@ -1438,7 +1472,7 @@ async def try_smvd_api(url: str, platform: str):
                             "size": format_size(f.get('filesize') or f.get('filesize_approx')),
                             "url": url_val
                         })
-                    
+                
                     if not formats and info.get("url"):
                         formats.append({"quality": "HD", "format": "MP4", "resolution": "Video", "size": "Fast", "url": info["url"]})
 
@@ -1453,7 +1487,7 @@ async def try_smvd_api(url: str, platform: str):
                         "mediaType": "video",
                         "qualities": formats[:15]
                     }, response.status_code
-                
+            
                 elif isinstance(result, dict) and result.get("success") and result.get("data"):
                     raw_data = result["data"]
                     formats = []
@@ -1466,7 +1500,7 @@ async def try_smvd_api(url: str, platform: str):
                             "size": meta.get("size") or "Fast",
                             "url": m.get("url")
                         })
-                        
+                    
                     return {
                         "id": str(uuid.uuid4()),
                         "url": url,
@@ -1478,13 +1512,13 @@ async def try_smvd_api(url: str, platform: str):
                         "mediaType": "video",
                         "qualities": formats[:15]
                     }, response.status_code
-                    
+                
             print(f"SMVD API reached but returned unknown format: {response.text[:200]}")
             return None, response.status_code
     except Exception as e:
         print(f"SMVD API Request Exception: {str(e)}")
         return None, 500
-        
+    
     return None, None
 
 # =========================
@@ -2146,8 +2180,21 @@ async def admin_credit_wallet(user_uid: str, req: AdminCreditWalletRequest, admi
         traceback.print_exc()
         return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
 
+# Keep extraction safely below the ~30s request timeout of hosting proxies (Render/Cloudflare).
+EXTRACT_TOTAL_TIMEOUT = float(os.getenv("EXTRACT_TOTAL_TIMEOUT", "22"))
+
 @app.post("/api/extract")
 async def extract_info(request: ExtractRequest):
+    try:
+        return await asyncio.wait_for(_extract_info_impl(request), timeout=EXTRACT_TOTAL_TIMEOUT)
+    except asyncio.TimeoutError:
+        print(f"Extraction timed out after {EXTRACT_TOTAL_TIMEOUT}s for: {request.url}")
+        return JSONResponse(
+            status_code=504,
+            content={"success": False, "error": "This link is taking too long to process right now. Please try again in a moment."},
+        )
+
+async def _extract_info_impl(request: ExtractRequest):
     raw_url = request.url.strip()
     if not raw_url:
         return JSONResponse(status_code=400, content={"success": False, "error": "URL cannot be empty"})
@@ -2280,6 +2327,7 @@ async def extract_info(request: ExtractRequest):
         'quiet': True,
         'no_warnings': True,
         'nocheckcertificate': True,
+        'socket_timeout': 8,
         'http_headers': {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
