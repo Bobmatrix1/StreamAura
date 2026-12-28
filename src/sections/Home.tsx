@@ -19,16 +19,14 @@ import {
   Users,
   Popcorn,
   Clock,
-  Star,
   Truck,
   ShieldCheck,
   ShoppingBag,
-  Store,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import type { ViewType, Product, Vendor } from '../types';
+import type { ViewType, Product } from '../types';
 import { collection, query, where, getDocs } from 'firebase/firestore';
-import { db, getProducts, getVendors } from '../lib/firebase';
+import { db, getProducts } from '../lib/firebase';
 import Footer from '../components/Footer';
 import FeaturedMovieDeck, { type FeaturedMovie } from '../components/FeaturedMovieDeck';
 
@@ -86,7 +84,6 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
   const [quickUrl, setQuickUrl] = useState('');
   const [quickMode, setQuickMode] = useState<'video' | 'music'>('video');
   const [storeProducts, setStoreProducts] = useState<Product[]>([]);
-  const [storeVendors, setStoreVendors] = useState<Vendor[]>([]);
   const [storeLoading, setStoreLoading] = useState(true);
 
   useEffect(() => {
@@ -98,13 +95,15 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      const [prodsRes, vendorsRes] = await Promise.allSettled([getProducts(), getVendors()]);
-      if (cancelled) return;
-      if (prodsRes.status === 'fulfilled') setStoreProducts(prodsRes.value || []);
-      if (vendorsRes.status === 'fulfilled') setStoreVendors(vendorsRes.value || []);
-      setStoreLoading(false);
-    })();
+    getProducts()
+      .then((prods) => {
+        if (cancelled) return;
+        setStoreProducts(prods || []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setStoreLoading(false);
+      });
     return () => { cancelled = true; };
   }, []);
 
@@ -230,22 +229,6 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
     });
     return scored.slice(0, 4).map(s => s.p);
   }, [storeProducts]);
-
-  const topStoreVendors = React.useMemo(() => {
-    return storeVendors
-      .filter(v => Boolean(v.name && String(v.name).trim()))
-      .map(v => ({
-        vendor: v,
-        count: storeProducts.filter(p => p.vendorId === v.id).length,
-      }))
-      .sort((a, b) => {
-        const imgA = (a.vendor.logo || a.vendor.flyer) ? 1 : 0;
-        const imgB = (b.vendor.logo || b.vendor.flyer) ? 1 : 0;
-        if (imgB !== imgA) return imgB - imgA;
-        return b.count - a.count;
-      })
-      .slice(0, 4);
-  }, [storeVendors, storeProducts]);
 
   // Order matters: Movies FIRST, then Video Downloader
   const features: Array<{
@@ -594,7 +577,7 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
               Movie night cravings, delivered.
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-white/50 leading-relaxed">
-              Fresh popcorn, chilled drinks, grills and small chops from food brands on StreamAura. Order straight to your location or into your watch party.
+              Crave Aura is built right into StreamAura. Fresh popcorn, chilled drinks, grills and small chops delivered to your location or into your watch party.
             </p>
           </div>
 
@@ -638,7 +621,6 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
         ) : topStoreProducts.length > 0 ? (
           <div className="relative mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             {topStoreProducts.map(item => {
-              const vendorName = storeVendors.find(v => v.id === item.vendorId)?.name;
               const hasDiscount = Boolean(item.slashPrice && item.slashPrice > item.price);
               const discountPct = hasDiscount
                 ? Math.round((((item.slashPrice as number) - item.price) / (item.slashPrice as number)) * 100)
@@ -672,7 +654,7 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
                   <div className="mt-2.5 px-0.5">
                     <p className="text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-white line-clamp-1">{item.name}</p>
                     <p className="text-[11px] text-slate-500 dark:text-white/40 line-clamp-1 mt-0.5">
-                      {vendorName || item.category || 'Crave Aura'}
+                      {item.category || 'Crave Aura'}
                     </p>
                     <div className="mt-2 flex items-center justify-between gap-1.5">
                       <div className="min-w-0">
@@ -715,65 +697,23 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
           </div>
         )}
 
-        {/* Brand stores */}
-        {topStoreVendors.length > 0 && (
-          <div className="relative mt-6 pt-5 border-t border-amber-500/10 dark:border-white/[0.06]">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-white/40">Popular brand stores</p>
-              <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 font-medium">
-                <Star className="w-3 h-3 fill-current" /> Freshly prepared on order
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {topStoreVendors.map(({ vendor, count }) => (
-                <div
-                  key={vendor.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => handleOpenStore({ type: 'vendor', id: vendor.id })}
-                  onKeyDown={(e) => e.key === 'Enter' && handleOpenStore({ type: 'vendor', id: vendor.id })}
-                  className="group flex items-center gap-3 p-3 rounded-2xl bg-white/85 dark:bg-white/[0.035] border border-slate-200/80 dark:border-white/[0.08] hover:border-amber-400/45 transition-all cursor-pointer"
-                >
-                  <CraveImage
-                    src={vendor.logo || vendor.flyer || vendor.banner || ''}
-                    alt={vendor.name}
-                    className="w-11 h-11 rounded-xl object-cover shrink-0 border border-slate-200/60 dark:border-white/10"
-                    iconClassName="w-5 h-5"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{vendor.name}</p>
-                    <p className="text-[11px] text-slate-500 dark:text-white/40 truncate mt-0.5">
-                      {count > 0 ? `${count} ${count === 1 ? 'item' : 'items'}` : (vendor.category || 'Brand store')}
-                      {vendor.deliveryTime ? ` · ${vendor.deliveryTime}` : ''}
-                    </p>
-                  </div>
-                  <ArrowUpRight className="w-4 h-4 text-slate-400 dark:text-white/25 group-hover:text-amber-500 shrink-0" />
-                </div>
-              ))}
-            </div>
+        {/* Light info strip */}
+        <div className="relative mt-6 pt-4 border-t border-amber-500/10 dark:border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[11px] text-slate-500 dark:text-white/45">
+          <p className="flex items-center gap-1.5 font-medium text-slate-600 dark:text-white/60">
+            <ShoppingBag className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+            <span>Crave Aura is available inside StreamAura. Order snacks and drinks without leaving the app.</span>
+          </p>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 shrink-0">
+            <span className="inline-flex items-center gap-1.5">
+              <Truck className="w-3.5 h-3.5 text-amber-500/80" /> Delivery to your area
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Tv className="w-3.5 h-3.5 text-amber-500/80" /> Inside cinema rooms
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-amber-500/80" /> Wallet &amp; card payments
+            </span>
           </div>
-        )}
-
-        {/* Perks row */}
-        <div className="relative mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-[11px] font-medium text-slate-600 dark:text-white/50">
-          <span className="inline-flex items-center gap-1.5">
-            <Truck className="w-3.5 h-3.5 text-amber-500" /> Fast delivery to your location
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Tv className="w-3.5 h-3.5 text-amber-500" /> Order straight into cinema rooms
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-amber-500" /> Secured wallet &amp; card payments
-          </span>
-          {topStoreVendors.length === 0 && (
-            <button
-              type="button"
-              onClick={() => handleOpenStore()}
-              className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-semibold hover:underline cursor-pointer"
-            >
-              <Store className="w-3.5 h-3.5" /> Explore all Crave Aura stores
-            </button>
-          )}
         </div>
       </section>
 
