@@ -583,26 +583,34 @@ const Layout: React.FC<LayoutProps> = ({
         <div className="pointer-events-auto mx-auto max-w-[340px] rounded-[24px] border border-white/20 dark:border-white/10 bg-white/35 dark:bg-black/25 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_8px_32px_rgba(0,0,0,0.18)] px-1.5 py-1.5">
           <div className="flex items-center justify-around gap-0.5">
             {[
-              { id: 'home' as ViewType, label: 'Home', icon: Home },
-              { id: 'movie' as ViewType, label: 'Movies', icon: Film },
-              { id: 'cinema' as ViewType, label: 'Cinema', icon: Tv },
-              { id: 'games' as ViewType, label: 'Games', icon: Gamepad2 },
-              { id: 'profile' as ViewType, label: 'Profile', icon: User },
+              { id: 'home' as ViewType, label: 'Home', icon: Home, color: 'indigo' },
+              { id: 'movie' as ViewType, label: 'Movies', icon: Film, color: 'cyan' },
+              { id: 'cinema' as ViewType, label: 'Cinema', icon: Tv, color: 'purple' },
+              { id: 'games' as ViewType, label: 'Games', icon: Gamepad2, color: 'yellow' },
+              { id: 'profile' as ViewType, label: 'Profile', icon: User, color: 'neon' },
             ].map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
+              const activeStyles: Record<string, { text: string; pill: string }> = {
+                indigo: { text: 'text-indigo-400', pill: 'bg-indigo-500/15 border-indigo-400/25 shadow-indigo-500/10' },
+                cyan: { text: 'text-cyan-400', pill: 'bg-cyan-500/15 border-cyan-400/25 shadow-cyan-500/10' },
+                purple: { text: 'text-purple-400', pill: 'bg-purple-500/15 border-purple-400/25 shadow-purple-500/10' },
+                yellow: { text: 'text-yellow-400', pill: 'bg-yellow-500/15 border-yellow-400/25 shadow-yellow-500/10' },
+                neon: { text: 'text-cyan-300', pill: 'bg-gradient-to-r from-cyan-500/15 to-pink-500/15 border-white/20 shadow-[0_0_12px_rgba(34,211,238,0.18)]' },
+              };
+              const active = activeStyles[item.color] || activeStyles.indigo;
               return (
                 <button
                   key={item.id}
                   onClick={() => { onTabChange(item.id); setIsMobileMenuOpen(false); }}
                   className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] px-2 py-1.5 rounded-xl transition-all duration-300 ${
-                    isActive ? 'text-primary' : 'text-slate-600 dark:text-white/70 hover:text-slate-900 dark:hover:text-white'
+                    isActive ? active.text : 'text-slate-600 dark:text-white/70 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {isActive && (
                     <motion.div
                       layoutId="mobile-nav-active"
-                      className="absolute inset-0 rounded-xl bg-white/55 dark:bg-white/10 border border-white/40 dark:border-white/10 shadow-sm"
+                      className={`absolute inset-0 rounded-xl border shadow-sm ${active.pill}`}
                       transition={{ type: 'spring', stiffness: 380, damping: 30 }}
                     />
                   )}
