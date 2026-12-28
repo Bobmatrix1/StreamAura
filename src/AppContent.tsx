@@ -64,6 +64,9 @@ export const AppContent: React.FC = () => {
     return 'home';
   });
 
+  const visitedTabsRef = React.useRef<Set<ViewType>>(new Set<ViewType>(['home']));
+  visitedTabsRef.current.add(activeView);
+
   const [navStack, setNavStack] = useState<ViewType[]>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -512,30 +515,46 @@ export const AppContent: React.FC = () => {
         canGoBack={activeView !== 'home' || navStack.length > 1}
       >
         <GlobalAdLayer currentView={activeView} onNavigate={handleTabChange} />
-        <div key={activeView} className="animate-in fade-in slide-in-from-bottom-1 duration-300 ease-out">
-          {activeView === 'home' && <Home onNavigate={handleTabChange} />}
-          {activeView === 'video' && <VideoDownloader />}
-          {activeView === 'music' && <MusicDownloader />}
-          {activeView === 'movie' && <MovieDownloader />}
-          {activeView === 'cinema' && <CinemaRoom />}
-          {activeView === 'snacks' && <CinemaRoom />}
-          {activeView === 'games' && <Games />}
-          {activeView === 'wallet' && <Wallet />}
-          {activeView === 'bulk' && <BulkDownloader />}
-          {activeView === 'referral' && <Referral />}
-          {activeView === 'profile' && <Profile onNavigate={handleTabChange} />}
-          {activeView === 'notifications' && <Notifications />}
-          {activeView === 'history' && <History />}
-          {activeView === 'about' && <About />}
-          {activeView === 'privacy' && <PrivacyPolicy />}
-          {activeView === 'terms' && <TermsOfUse />}
-          {activeView === 'cookies' && <CookiePolicy />}
-          {activeView === 'contact' && <ContactUs />}
-          {activeView === 'admin' && isAdmin && <AdminDashboard />}
-          {activeView === 'admin' && !isAdmin && <VideoDownloader />}
-          {activeView === 'vendor' && (isAdmin || user?.isVendor) && <VendorDashboard />}
-          {activeView === 'vendor' && !(isAdmin || user?.isVendor) && <Home onNavigate={handleTabChange} />}
-        </div>
+        {(() => {
+          const keepAlive = new Set<ViewType>(['home', 'movie', 'music', 'video', 'games', 'wallet', 'profile', 'bulk', 'referral', 'history', 'notifications', 'about', 'privacy', 'terms', 'cookies', 'contact']);
+          const views: { id: ViewType; node: React.ReactNode; keep?: boolean }[] = [
+            { id: 'home', node: <Home onNavigate={handleTabChange} />, keep: true },
+            { id: 'video', node: <VideoDownloader />, keep: true },
+            { id: 'music', node: <MusicDownloader />, keep: true },
+            { id: 'movie', node: <MovieDownloader />, keep: true },
+            { id: 'cinema', node: <CinemaRoom />, keep: false },
+            { id: 'snacks', node: <CinemaRoom />, keep: false },
+            { id: 'games', node: <Games />, keep: true },
+            { id: 'wallet', node: <Wallet />, keep: true },
+            { id: 'bulk', node: <BulkDownloader />, keep: true },
+            { id: 'referral', node: <Referral />, keep: true },
+            { id: 'profile', node: <Profile onNavigate={handleTabChange} />, keep: true },
+            { id: 'notifications', node: <Notifications />, keep: true },
+            { id: 'history', node: <History />, keep: true },
+            { id: 'about', node: <About />, keep: true },
+            { id: 'privacy', node: <PrivacyPolicy />, keep: true },
+            { id: 'terms', node: <TermsOfUse />, keep: true },
+            { id: 'cookies', node: <CookiePolicy />, keep: true },
+            { id: 'contact', node: <ContactUs />, keep: true },
+            { id: 'admin', node: isAdmin ? <AdminDashboard /> : <VideoDownloader />, keep: false },
+            { id: 'vendor', node: (isAdmin || user?.isVendor) ? <VendorDashboard /> : <Home onNavigate={handleTabChange} />, keep: false },
+          ];
+          return views.map((v) => {
+            const isActive = activeView === v.id;
+            const canKeepAlive = !!v.keep && keepAlive.has(v.id);
+            if (!isActive && !(canKeepAlive && visitedTabsRef.current.has(v.id))) return null;
+            return (
+              <div
+                key={v.id}
+                className={isActive ? 'animate-in fade-in slide-in-from-bottom-1 duration-300 ease-out' : undefined}
+                style={isActive ? undefined : { display: 'none' }}
+                aria-hidden={!isActive}
+              >
+                {v.node}
+              </div>
+            );
+          });
+        })()}
       </Layout>
       <CinemaStoreModal 
         isOpen={activeView === 'snacks'} 
