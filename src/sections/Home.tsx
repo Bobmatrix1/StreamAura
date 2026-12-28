@@ -17,13 +17,13 @@ import {
   Layers,
   History,
   Users,
-  Play,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import type { ViewType } from '../types';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import Footer from '../components/Footer';
+import FeaturedMovieDeck, { type FeaturedMovie } from '../components/FeaturedMovieDeck';
 
 interface HomeProps {
   onNavigate: (view: ViewType) => void;
@@ -93,6 +93,32 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
     } catch {
       // Clipboard permission not granted — user can paste manually
     }
+  };
+
+  // Open a featured movie's detail page on the Movies tab (works for fresh mount and keep-alive)
+  const handleFeaturedMovieSelect = (movie: FeaturedMovie) => {
+    const payload = {
+      requestId: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      id: movie.id,
+      title: movie.title,
+      thumbnail: movie.poster,
+      year: movie.year,
+      rating: movie.rating,
+      description: movie.description,
+      mediaType: movie.mediaType,
+      genres: movie.genre ? movie.genre.split(',').map(s => s.trim()).filter(Boolean) : [],
+      auraLibraryId: movie.auraLibraryId || '',
+      video_url: movie.videoUrl || '',
+      detailPath: movie.detailPath || '',
+      source: movie.isUploaded ? 'aura_library' : 'recent',
+    };
+    try {
+      sessionStorage.setItem('aura_pending_open_movie', JSON.stringify(payload));
+    } catch {}
+    onNavigate('movie');
+    setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('aura_open_movie', { detail: payload }));
+    }, 80);
   };
 
   const firstName = user?.displayName ? user.displayName.split(' ')[0] : null;
@@ -331,64 +357,17 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
               </form>
             </motion.div>
 
-            {/* Right: Featured Movies Showcase Card (Movies first!) */}
+            {/* Right: Live Shuffling Movie Deck (uploaded movies first, recent posters fallback) */}
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.45, delay: 0.08 }}
               className="lg:col-span-5"
             >
-              <div
-                onClick={() => onNavigate('movie')}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => e.key === 'Enter' && onNavigate('movie')}
-                className="group relative rounded-3xl bg-gradient-to-br from-[#111a33] via-[#0d1529] to-[#160f2b] border border-white/10 p-5 sm:p-6 cursor-pointer overflow-hidden shadow-xl shadow-black/20 hover:border-cyan-400/35 transition-all duration-300"
-              >
-                {/* Subtle top-right glow */}
-                <div className="pointer-events-none absolute -top-20 -right-16 w-48 h-48 rounded-full bg-cyan-500/15 blur-3xl group-hover:bg-cyan-500/25 transition-colors" />
-
-                <div className="relative flex items-center justify-between">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/25 text-cyan-300 text-[10px] font-bold uppercase tracking-wider">
-                    <Film className="w-3 h-3" /> Featured
-                  </div>
-                  <div className="w-8 h-8 rounded-full bg-white/[0.06] group-hover:bg-white/15 flex items-center justify-center text-white/70 group-hover:text-white transition-all">
-                    <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                  </div>
-                </div>
-
-                {/* Stylized poster strip */}
-                <div className="relative mt-5 grid grid-cols-3 gap-2.5">
-                  {[
-                    { label: 'Cinema', from: 'from-cyan-500/40 to-blue-900/60', badge: '4K', h: 'h-32 sm:h-36' },
-                    { label: 'Premiere', from: 'from-purple-500/40 to-indigo-900/60', badge: 'HD', h: 'h-36 sm:h-40 -mt-2' },
-                    { label: 'Nollywood', from: 'from-rose-500/35 to-slate-900/70', badge: 'New', h: 'h-32 sm:h-36' },
-                  ].map((card, i) => (
-                    <div
-                      key={card.label}
-                      className={`${card.h} rounded-xl bg-gradient-to-br ${card.from} border border-white/10 p-2.5 flex flex-col justify-between shadow-lg group-hover:-translate-y-1 transition-transform duration-300`}
-                      style={{ transitionDelay: `${i * 40}ms` }}
-                    >
-                      <span className="self-start px-1.5 py-0.5 rounded bg-black/40 text-[8px] font-bold text-white/85">{card.badge}</span>
-                      <div>
-                        <Play className="w-4 h-4 text-white/80 fill-current mb-1.5" />
-                        <p className="text-[10px] font-bold text-white leading-tight">{card.label}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="relative mt-5">
-                  <h3 className="text-lg font-bold text-white tracking-tight">Movies &amp; Series Hub</h3>
-                  <p className="text-xs text-white/50 mt-1 leading-relaxed">
-                    Watch solo, stream with friends in a free cinema room, or download.
-                  </p>
-                  <div className="mt-3.5 flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
-                    <span>Browse movies</span>
-                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                  </div>
-                </div>
-              </div>
+              <FeaturedMovieDeck
+                onSelectMovie={handleFeaturedMovieSelect}
+                onBrowseMovies={() => onNavigate('movie')}
+              />
             </motion.div>
           </div>
 

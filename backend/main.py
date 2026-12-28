@@ -3695,6 +3695,59 @@ async def get_trending_movies(type: str = "movie"):
         traceback.print_exc()
         return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
 
+_recent_movies_cache: dict = {}
+
+@app.get("/api/movies/recent")
+async def get_recent_movies():
+    """Recent movie posters (now playing + popular releases) for Home featured showcase."""
+    now = time.time()
+    cached = _recent_movies_cache.get("recent")
+    if cached and (now - cached.get("time", 0)) < 1800:
+        return cached["data"]
+
+    try:
+        token, is_bearer, headers = get_tmdb_auth()
+        raw_items: list = []
+        if token:
+            params = {
+                "language": "en-US",
+                "page": 1,
+                "include_adult": "false",
+            }
+            if not is_bearer:
+                params["api_key"] = token
+
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                r_now = await client.get("https://api.themoviedb.org/3/movie/now_playing", headers=headers, params=params)
+                if r_now.status_code == 200:
+                    raw_items.extend(format_tmdb_list(r_now.json().get("results", []), "movie"))
+
+                if len(raw_items) < 18:
+                    r_pop = await client.get("https://api.themoviedb.org/3/movie/popular", headers=headers, params={**params, "sort_by": "popularity.desc"})
+                    if r_pop.status_code == 200:
+                        raw_items.extend(format_tmdb_list(r_pop.json().get("results", []), "movie"))
+
+        seen = set()
+        clean_items = []
+        for item in raw_items:
+            key = (item.get("title") or "").strip().lower()
+            if not key or key in seen or not item.get("thumbnail"):
+                continue
+            seen.add(key)
+            clean_items.append(item)
+
+        if not clean_items:
+            fallback = await fetch_tmdb_genre_movies("popular", media_type="movie", page=1, per_page=24)
+            clean_items = [m for m in fallback if m.get("thumbnail")]
+
+        resp = {"success": True, "data": clean_items[:24]}
+        _recent_movies_cache["recent"] = {"time": now, "data": resp}
+        return resp
+    except Exception as e:
+        print(f"Recent movies fetch error: {str(e)}")
+        return {"success": True, "data": []}
+
+
 _details_cache: dict = {}
 
 @app.get("/api/movies/details")

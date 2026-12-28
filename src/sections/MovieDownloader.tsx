@@ -345,6 +345,14 @@ const MovieDownloader: React.FC = () => {
 
   const findAuraLibraryMatch = (movie: any) => {
     if (!movie) return null;
+    if (movie.auraLibraryId) {
+      const byLibId = auraLibraryMovies.find((a: any) => String(a.id) === String(movie.auraLibraryId));
+      if (byLibId) return byLibId;
+    }
+    if (movie.video_url) {
+      const byVideoUrl = auraLibraryMovies.find((a: any) => a.video_url && a.video_url === movie.video_url);
+      if (byVideoUrl) return byVideoUrl;
+    }
     const t = String(movie.title || movie.name || '').trim().toLowerCase();
     const y = String(movie.year || '').trim();
     const id = String(movie.id || '');
@@ -1282,6 +1290,64 @@ const MovieDownloader: React.FC = () => {
       }
     }
   };
+
+  // Open a specific movie detail when requested from Home featured deck (supports keep-alive and fresh mount)
+  const handleSelectMovieRef = useRef<typeof handleSelectMovie>(handleSelectMovie);
+  handleSelectMovieRef.current = handleSelectMovie;
+  const lastOpenMovieReqRef = useRef<string>('');
+
+  useEffect(() => {
+    const openFromPayload = (data: any) => {
+      if (!data || !data.title) return;
+      const reqId = String(data.requestId || `${data.id}_${data.title}`);
+      if (lastOpenMovieReqRef.current === reqId) return;
+      lastOpenMovieReqRef.current = reqId;
+      try { sessionStorage.removeItem('aura_pending_open_movie'); } catch {}
+
+      setActiveTab('search');
+      movieGlobalCache.activeTab = 'search';
+      setActiveSection(null);
+      movieGlobalCache.activeSection = null;
+      setQuery('');
+      movieGlobalCache.query = '';
+
+      const mType: 'movie' | 'series' = data.mediaType === 'series' ? 'series' : 'movie';
+      setSearchType(mType);
+      movieGlobalCache.searchType = mType;
+
+      const movieObj = {
+        id: String(data.id || data.auraLibraryId || data.title),
+        title: String(data.title),
+        thumbnail: String(data.thumbnail || data.poster || ''),
+        description: String(data.description || ''),
+        year: String(data.year || ''),
+        rating: String(data.rating || '7.5'),
+        mediaType: mType,
+        genres: Array.isArray(data.genres) ? data.genres : [],
+        qualities: [],
+        detailPath: data.detailPath || undefined,
+        auraLibraryId: data.auraLibraryId || undefined,
+        video_url: data.video_url || undefined,
+        source: data.source || undefined,
+      };
+
+      // Let activeTab effect (loadTrending) run its synchronous selectedMovie reset first
+      setTimeout(() => {
+        handleSelectMovieRef.current?.(movieObj as any);
+      }, 160);
+    };
+
+    try {
+      const raw = sessionStorage.getItem('aura_pending_open_movie');
+      if (raw) openFromPayload(JSON.parse(raw));
+    } catch {}
+
+    const onOpenMovie = (e: Event) => {
+      openFromPayload((e as CustomEvent).detail);
+    };
+    window.addEventListener('aura_open_movie', onOpenMovie);
+    return () => window.removeEventListener('aura_open_movie', onOpenMovie);
+  }, []);
 
   const handleSelectEpisode = async (season: string, episode: string, movieIdOverride?: string, movieTitleOverride?: string) => {
     const movieId = movieIdOverride || selectedMovie?.id;
