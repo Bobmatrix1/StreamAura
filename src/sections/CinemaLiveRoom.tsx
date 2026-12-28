@@ -128,6 +128,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
     startPushToTalk,
     stopPushToTalk,
     syncPlayback,
+    requestSync,
     syncEpisode,
     toggleMuteAll,
     sendChatMessage,
@@ -1341,6 +1342,25 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                             <span className="text-[9px] font-black uppercase tracking-widest text-white/70">Synced with Host</span>
                          </div>
                        )}
+
+                       <button
+                         onClick={() => {
+                           requestSync();
+                           if (videoRef.current && roomState) {
+                             isProgrammaticUpdateRef.current = true;
+                             const v = videoRef.current;
+                             if (typeof roomState.movieTime === 'number') v.currentTime = roomState.movieTime;
+                             if (roomState.status === 'playing') v.play().catch(() => {});
+                             else v.pause();
+                             setTimeout(() => { isProgrammaticUpdateRef.current = false; }, 350);
+                           }
+                           toast.success('Syncing to host playback...');
+                         }}
+                         className="px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white/80 hover:text-white hover:bg-white/10 transition-colors text-[10px] font-black uppercase tracking-widest"
+                         title="Sync now"
+                       >
+                         Sync Now
+                       </button>
 
                        {/* Local Volume Slider */}
                        <div className="flex items-center gap-2 group/vol">

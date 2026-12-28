@@ -364,6 +364,27 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, token: str = No
                         "state": state
                     }, room_id)
 
+            elif event_type == "sync_request":
+                # Any connected viewer can request the current authoritative playback state.
+                current_state = await get_room_state(room_id)
+                current_time = await get_room_time(room_id)
+                # Ensure we have host/cohost metadata
+                if not current_state.get("host_uid"):
+                    db = firestore.client()
+                    room_doc = await asyncio.to_thread(lambda: db.collection("cinema_rooms").document(room_id).get())
+                    if room_doc.exists:
+                        r_data = room_doc.to_dict() or {}
+                        current_state["host_uid"] = r_data.get("host_uid")
+                        current_state["coHosts"] = r_data.get("coHosts", {})
+                        current_state["mutedAll"] = r_data.get("mutedAll", current_state.get("mutedAll", False))
+                        await set_room_state(room_id, current_state)
+                await websocket.send_json({
+                    "type": "playback_sync",
+                    "status": current_time.get("status", current_state.get("status", "paused")),
+                    "time": float(current_time.get("time", current_state.get("movieTime", 0.0)) or 0.0),
+                    "state": current_state,
+                })
+
             elif event_type == "kick":
                 state = await get_room_state(room_id)
                 host_uid = state.get("host_uid")

@@ -147,7 +147,23 @@ export const useCinemaSync = (roomId: string | null, user: any, onKicked?: () =>
                 break;
               }
               case 'playback_sync':
-                setRoomState(prev => prev ? { ...prev, status: data.status, movieTime: data.time } : null);
+                setRoomState(prev => {
+                  const base = prev || {
+                    status: 'paused' as const,
+                    movieTime: 0,
+                    hostUid: data.state?.host_uid || '',
+                    mutedAll: Boolean(data.state?.mutedAll),
+                    currentEpisodeIndex: data.state?.currentEpisodeIndex ?? 0,
+                  };
+                  return {
+                    ...base,
+                    status: data.status || base.status,
+                    movieTime: typeof data.time === 'number' ? data.time : base.movieTime,
+                    hostUid: data.state?.host_uid || base.hostUid,
+                    mutedAll: data.state?.mutedAll !== undefined ? Boolean(data.state.mutedAll) : base.mutedAll,
+                    currentEpisodeIndex: data.state?.currentEpisodeIndex ?? base.currentEpisodeIndex,
+                  };
+                });
                 break;
               case 'episode_sync':
                 setRoomState(prev => prev ? { ...prev, currentEpisodeIndex: data.index, movieTime: 0, status: 'playing' } : null);
@@ -292,6 +308,14 @@ export const useCinemaSync = (roomId: string | null, user: any, onKicked?: () =>
   const syncPlayback = useCallback((status: 'play' | 'pause' | 'seek', time: number) => {
     if (ws.current?.readyState === WebSocket.OPEN) {
       ws.current.send(JSON.stringify({ type: status, time, uid: user?.uid }));
+    }
+  }, [user]);
+
+  const requestSync = useCallback(() => {
+    if (ws.current?.readyState === WebSocket.OPEN) {
+      ws.current.send(JSON.stringify({ type: 'sync_request', uid: user?.uid }));
+    } else {
+      toast.error('Not connected to cinema room. Reconnecting...');
     }
   }, [user]);
 
@@ -472,6 +496,7 @@ export const useCinemaSync = (roomId: string | null, user: any, onKicked?: () =>
     startPushToTalk,
     stopPushToTalk,
     syncPlayback,
+    requestSync,
     syncEpisode,
     toggleMuteAll,
     sendChatMessage,
