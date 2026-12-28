@@ -160,6 +160,7 @@ const VideoDownloader: React.FC = () => {
   const handlePaste = useCallback(async (e: React.ClipboardEvent) => {
     const pastedText = e.clipboardData.getData('text').trim();
     if (pastedText && (pastedText.includes('http://') || pastedText.includes('https://') || pastedText.includes('www.'))) {
+      e.preventDefault();
       setUrl(pastedText);
       activeUrlRef.current = pastedText;
       const info = await getMediaInfo(pastedText);
@@ -369,17 +370,18 @@ const VideoDownloader: React.FC = () => {
 
       {/* Input Section */}
       <div className="glass-card p-3 sm:p-4 rounded-2xl shadow-xl space-y-3">
-        <div className="flex flex-col md:flex-row gap-3">
-          <div className="relative flex-1 group">
+        <div className="flex flex-col md:flex-row gap-3 min-w-0">
+          <div className="relative flex-1 min-w-0 w-full group">
             <Link2 className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground w-5 h-5 transition-colors group-focus-within:text-blue-500" />
             <input
               ref={inputRef}
               type="text"
+              size={1}
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               onPaste={handlePaste}
               placeholder="Paste YouTube, TikTok, Facebook, or Twitter link..."
-              className="w-full glass-input pl-12 pr-20 py-4 rounded-xl outline-none text-foreground placeholder:text-muted-foreground text-sm sm:text-base font-medium transition-all"
+              className="w-full min-w-0 glass-input pl-12 pr-20 py-4 rounded-xl outline-none text-foreground placeholder:text-muted-foreground text-sm sm:text-base font-medium transition-all"
             />
             <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1">
               {url || currentPreview ? (
@@ -456,7 +458,7 @@ const VideoDownloader: React.FC = () => {
             className="space-y-6"
           >
             <div className="glass-card p-5 sm:p-6 rounded-2xl shadow-xl border border-border/60">
-              <div className="flex flex-col md:flex-row gap-6">
+              <div className="flex flex-col md:flex-row gap-6 min-w-0">
                 {/* Video Thumbnail */}
                 <div className="relative w-full md:w-80 flex-shrink-0">
                   <div className="aspect-video rounded-xl overflow-hidden bg-black/90 shadow-inner flex items-center justify-center border border-border/40 relative group">
@@ -484,9 +486,9 @@ const VideoDownloader: React.FC = () => {
                 </div>
 
                 {/* Video Info */}
-                <div className="flex-1 space-y-4 flex flex-col justify-between">
+                <div className="flex-1 min-w-0 space-y-4 flex flex-col justify-between">
                   <div className="space-y-3">
-                    <h3 className="text-lg sm:text-xl font-bold text-foreground line-clamp-2 leading-snug">
+                    <h3 className="text-lg sm:text-xl font-bold text-foreground line-clamp-2 break-words leading-snug">
                       {currentPreview.title}
                     </h3>
                     

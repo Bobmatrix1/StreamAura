@@ -83,6 +83,7 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
   const [wordIndex, setWordIndex] = useState(0);
   const [quickUrl, setQuickUrl] = useState('');
   const [quickMode, setQuickMode] = useState<'video' | 'music'>('video');
+  const [quickModeManual, setQuickModeManual] = useState(false);
   const [storeProducts, setStoreProducts] = useState<Product[]>([]);
   const [storeLoading, setStoreLoading] = useState(true);
 
@@ -124,7 +125,8 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
 
   const handleQuickUrlChange = (value: string) => {
     setQuickUrl(value);
-    if (/spotify\.com|music\.apple\.com|deezer\.com|soundcloud\.com/i.test(value)) {
+    if (quickModeManual) return;
+    if (/spotify\.com|music\.apple\.com|music\.youtube\.com|deezer\.com|soundcloud\.com/i.test(value)) {
       setQuickMode('music');
     } else if (value.trim()) {
       setQuickMode('video');
@@ -339,13 +341,13 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
         <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/30 to-transparent" />
 
         <div className="relative p-5 sm:p-8 lg:p-12">
-          <div className="grid lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
             {/* Left: Copy + Quick Link Downloader */}
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.45 }}
-              className="lg:col-span-7 space-y-6"
+              className="lg:col-span-7 space-y-6 min-w-0"
             >
               <p className="text-xs sm:text-sm font-medium text-slate-500 dark:text-white/55">
                 {isAuthenticated && firstName ? `Welcome back, ${firstName}` : 'All-in-one media & cinema hub'}
@@ -377,14 +379,14 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
               </div>
 
               {/* Quick Link Bar */}
-              <form onSubmit={handleQuickSubmit} className="space-y-2.5 max-w-xl">
+              <form onSubmit={handleQuickSubmit} className="space-y-2.5 w-full min-w-0 max-w-xl">
                 <div className="p-1.5 sm:p-2 rounded-2xl bg-slate-100/90 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 focus-within:border-cyan-500/50 dark:focus-within:border-cyan-400/40 focus-within:bg-white dark:focus-within:bg-white/[0.06] transition-all shadow-sm">
                   {/* Mode switch */}
                   <div className="flex items-center justify-between px-1.5 pt-1 pb-2">
                     <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-200/60 dark:bg-black/25">
                       <button
                         type="button"
-                        onClick={() => setQuickMode('video')}
+                        onClick={() => { setQuickMode('video'); setQuickModeManual(true); }}
                         className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
                           quickMode === 'video'
                             ? 'bg-white dark:bg-white/10 text-slate-900 dark:text-white shadow-sm'
@@ -395,7 +397,7 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setQuickMode('music')}
+                        onClick={() => { setQuickMode('music'); setQuickModeManual(true); }}
                         className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
                           quickMode === 'music'
                             ? 'bg-white dark:bg-white/10 text-slate-900 dark:text-white shadow-sm'
@@ -413,6 +415,7 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
                     <Link2 className="w-4 h-4 text-slate-400 dark:text-white/35 shrink-0" />
                     <input
                       type="url"
+                      size={1}
                       value={quickUrl}
                       onChange={(e) => handleQuickUrlChange(e.target.value)}
                       placeholder={quickMode === 'music' ? 'Paste Spotify, Apple Music or video link…' : 'Paste TikTok, YouTube, Instagram link…'}
@@ -423,7 +426,7 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
                       <button
                         type="button"
                         onClick={() => setQuickUrl('')}
-                        className="text-[11px] font-medium text-slate-400 hover:text-slate-600 dark:text-white/40 dark:hover:text-white px-1.5 cursor-pointer"
+                        className="shrink-0 text-[11px] font-medium text-slate-400 hover:text-slate-600 dark:text-white/40 dark:hover:text-white px-1.5 cursor-pointer"
                       >
                         Clear
                       </button>
@@ -468,7 +471,7 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.45, delay: 0.08 }}
-              className="lg:col-span-5"
+              className="lg:col-span-5 min-w-0"
             >
               <FeaturedMovieDeck
                 onSelectMovie={handleFeaturedMovieSelect}

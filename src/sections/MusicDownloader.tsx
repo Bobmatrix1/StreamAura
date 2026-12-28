@@ -181,6 +181,7 @@ const MusicDownloader: React.FC = () => {
   const handlePaste = useCallback(async (e: React.ClipboardEvent) => {
     const pastedText = e.clipboardData.getData('text').trim();
     if (pastedText && (pastedText.includes('http://') || pastedText.includes('https://') || pastedText.includes('www.'))) {
+      e.preventDefault();
       setUrl(pastedText);
       activeUrlRef.current = pastedText;
       const info = await getMediaInfo(pastedText);
@@ -381,17 +382,18 @@ const MusicDownloader: React.FC = () => {
 
       {/* Input Section */}
       <div className="glass-card p-3 sm:p-4 rounded-2xl shadow-xl space-y-3">
-        <div className="flex flex-col md:flex-row gap-3">
-          <div className="relative flex-1 group">
+        <div className="flex flex-col md:flex-row gap-3 min-w-0">
+          <div className="relative flex-1 min-w-0 w-full group">
             <Link2 className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground w-5 h-5 transition-colors group-focus-within:text-orange-500" />
             <input
               ref={inputRef}
               type="text"
+              size={1}
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               onPaste={handlePaste}
               placeholder="Paste Spotify, Apple Music, YouTube Music, or SoundCloud link..."
-              className="w-full glass-input pl-12 pr-20 py-4 rounded-xl outline-none text-foreground placeholder:text-muted-foreground text-sm sm:text-base font-medium transition-all"
+              className="w-full min-w-0 glass-input pl-12 pr-20 py-4 rounded-xl outline-none text-foreground placeholder:text-muted-foreground text-sm sm:text-base font-medium transition-all"
             />
             <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1">
               {url || currentPreview ? (
@@ -468,7 +470,7 @@ const MusicDownloader: React.FC = () => {
             className="space-y-6"
           >
             <div className="glass-card p-5 sm:p-6 rounded-2xl shadow-xl border border-border/60">
-              <div className="flex flex-col md:flex-row gap-6">
+              <div className="flex flex-col md:flex-row gap-6 min-w-0">
                 {/* Album Cover Art */}
                 <div className="relative w-full md:w-52 flex-shrink-0 flex items-center justify-center">
                   <div className="aspect-square w-48 md:w-full rounded-2xl overflow-hidden bg-black/90 shadow-2xl flex items-center justify-center border border-border/40 relative group">
@@ -496,21 +498,21 @@ const MusicDownloader: React.FC = () => {
                 </div>
 
                 {/* Track Info */}
-                <div className="flex-1 space-y-4 flex flex-col justify-between">
+                <div className="flex-1 min-w-0 space-y-4 flex flex-col justify-between">
                   <div className="space-y-3">
                     <div className="flex items-center gap-2 text-xs font-bold text-orange-500 uppercase tracking-wider">
                       <Volume2 className="w-4 h-4" />
                       <span>Audio Track Available</span>
                     </div>
 
-                    <h3 className="text-xl sm:text-2xl font-black text-foreground line-clamp-2 leading-tight">
+                    <h3 className="text-xl sm:text-2xl font-black text-foreground line-clamp-2 break-words leading-tight">
                       {currentPreview.title}
                     </h3>
                     
-                    <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-                      <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2.5 min-w-0 max-w-full">
                         {currentPreview.author && (
-                          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-foreground/5 border border-border/40 text-xs font-semibold text-muted-foreground">
+                          <div className="max-w-full min-w-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-foreground/5 border border-border/40 text-xs font-semibold text-muted-foreground">
                             <User className="w-3.5 h-3.5 text-orange-400" />
                             <span className="truncate max-w-[180px] font-medium text-foreground">{currentPreview.author}</span>
                           </div>
