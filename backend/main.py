@@ -2636,17 +2636,20 @@ async def download_media(
                 aurl = (audio_q or {}).get("url")
                 if aurl:
                     fetch_url = aurl.split("#", 1)[0]
-                    # smvd tunnel URLs: redirect client to fetch directly (cloud IPs may be blocked).
-                    if "smvd.xyz" in fetch_url.lower():
-                        return RedirectResponse(url=fetch_url, status_code=302)
                     async with httpx.AsyncClient(follow_redirects=True, timeout=60.0) as client:
                         async with client.stream("GET", fetch_url, headers={"User-Agent": "Mozilla/5.0", "Accept": "*/*"}) as response:
                             if response.status_code in [200, 206]:
+                                content_type = response.headers.get("content-type", "")
+                                if "smvd.xyz" in fetch_url.lower() and "json" in content_type.lower():
+                                    body = await response.aread()
+                                    raise Exception(f"Upstream tunnel error: {body[:120]!r}")
                                 with open(temp_path, "wb") as f:
                                     async for chunk in response.aiter_bytes(chunk_size=65536):
                                         f.write(chunk)
-                                background_tasks.add_task(lambda: os.path.exists(temp_path) and os.remove(temp_path))
-                                return FileResponse(path=temp_path, filename=safe_filename, media_type="audio/mpeg", headers={"Access-Control-Allow-Origin": "*"})
+                                if os.path.exists(temp_path) and os.path.getsize(temp_path) > 1024:
+                                    background_tasks.add_task(lambda: os.path.exists(temp_path) and os.remove(temp_path))
+                                    return FileResponse(path=temp_path, filename=safe_filename, media_type="audio/mpeg", headers={"Access-Control-Allow-Origin": "*"})
+                                raise Exception("Downloaded file was empty")
         except Exception as yt_audio_err:
             print(f"YouTube RapidAPI audio fallback notice: {yt_audio_err}")
 
