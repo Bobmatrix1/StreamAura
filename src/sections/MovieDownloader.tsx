@@ -2261,10 +2261,15 @@ const MovieDownloader: React.FC = () => {
                                     Pre-order now for high-speed cloud provisioning.
                                   </p>
                                 </div>
-                                {preorderedMovieIds.has(String(selectedMovie.id)) || preOrderSuccess ? (
+                                {findAuraLibraryMatch(selectedMovie) ? (
+                                  <div className="w-full py-4 bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 font-black uppercase tracking-wider text-xs rounded-2xl flex items-center justify-center gap-2 shadow-xl shadow-cyan-500/10 select-none">
+                                    <Check className="w-4 h-4 text-cyan-400" />
+                                    <span>Available on StreamAura — use Watch Now above</span>
+                                  </div>
+                                ) : (preorderedMovieIds.has(String(selectedMovie.id)) || preOrderSuccess ? (
                                   <div className="w-full py-4 bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-black uppercase tracking-wider text-xs rounded-2xl flex items-center justify-center gap-2 shadow-xl shadow-emerald-500/10 select-none">
                                     <Check className="w-4 h-4 text-emerald-400" />
-                                    <span>Pre-Ordered ✓ (Queued for Upload)</span>
+                                    <span>Pre-Ordered — Queued for Upload</span>
                                   </div>
                                 ) : (
                                   <button 
@@ -2274,7 +2279,7 @@ const MovieDownloader: React.FC = () => {
                                     <Play className="w-4 h-4" />
                                     <span>{selectedMovie.mediaType === 'series' ? 'Pre-Order Episode' : 'Pre-Order Movie'}</span>
                                   </button>
-                                )}
+                                ))}
                               </>
                             )}
                             {selectedMovie.mediaType === 'series' && !selectedSeason && (
@@ -3161,10 +3166,15 @@ const MovieDownloader: React.FC = () => {
                         <span>Movie Details</span>
                       </button>
 
-                      {activeTrailer.movie && (preorderedMovieIds.has(String(activeTrailer.movie.id)) || ((activeTrailer.movie as any).subjectId && preorderedMovieIds.has(String((activeTrailer.movie as any).subjectId)))) ? (
+                      {activeTrailer.movie && findAuraLibraryMatch(activeTrailer.movie) ? (
+                        <div className="px-4 py-2 rounded-xl bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-lg shadow-cyan-500/10 select-none">
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Available on StreamAura</span>
+                        </div>
+                      ) : activeTrailer.movie && (preorderedMovieIds.has(String(activeTrailer.movie.id)) || ((activeTrailer.movie as any).subjectId && preorderedMovieIds.has(String((activeTrailer.movie as any).subjectId)))) ? (
                         <div className="px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-lg shadow-emerald-500/10 select-none">
                           <Check className="w-3.5 h-3.5" />
-                          <span>Pre-Ordered ✓</span>
+                          <span>Pre-Ordered</span>
                         </div>
                       ) : (
                         <button
@@ -3280,11 +3290,11 @@ const MovieCard = React.memo<{
       </div>
 
       {/* Card Info Details */}
-      <div className="p-2 sm:p-2.5 flex-1 flex flex-col justify-between bg-gradient-to-b from-[#080d1a] to-[#0c1322]">
-        <h4 className="font-bold text-[11px] sm:text-xs uppercase truncate text-white group-hover:text-cyan-400 transition-colors">
+      <div className="p-2 sm:p-2.5 bg-gradient-to-b from-[#080d1a] to-[#0c1322]">
+        <h4 className="font-bold text-[11px] sm:text-xs uppercase truncate text-white group-hover:text-cyan-400 transition-colors leading-tight">
           {movie.title}
         </h4>
-        <div className="flex items-center justify-between gap-2 mt-1 text-[10px] text-white/50 font-bold">
+        <div className="flex items-center justify-between gap-2 mt-0.5 text-[10px] text-white/50 font-bold">
           {movie.year && movie.year !== 'N/A' && movie.year !== '0' ? (
             <span className="uppercase">{movie.year}</span>
           ) : <span />}
