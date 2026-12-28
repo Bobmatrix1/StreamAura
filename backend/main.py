@@ -197,7 +197,7 @@ async def extract_tiktok_direct(url: str):
         # Try both the original and canonical URLs against TikWM
         for target_url in dict.fromkeys([canonical_url, url]):
             try:
-                async with httpx.AsyncClient(timeout=6.0) as client:
+                async with httpx.AsyncClient(timeout=9.0) as client:
                     headers = {
                         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
                         "Accept": "application/json, text/plain, */*"
@@ -205,6 +205,8 @@ async def extract_tiktok_direct(url: str):
                     resp = await client.post("https://www.tikwm.com/api/", data={"url": target_url, "hd": 1}, headers=headers)
                     if resp.status_code == 200:
                         res_data = resp.json()
+                        if res_data.get("code") != 0:
+                            print(f"TikWM notice for {target_url}: {res_data.get('msg')}")
                         if res_data.get("code") == 0 and res_data.get("data"):
                             d = res_data["data"]
                             formats = []
