@@ -143,16 +143,6 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 async def health_check():
     return {"status": "ok", "time": time.time()}
 
-@app.get("/api/debug/tikwm")
-async def debug_tikwm(url: str = "https://www.tiktok.com/@tiktok/video/7460937381265411370"):
-    t0 = time.time()
-    try:
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            resp = await client.post("https://www.tikwm.com/api/", data={"url": url, "hd": 1})
-            return {"status": resp.status_code, "time": round(time.time() - t0, 2), "body": resp.text[:400]}
-    except Exception as e:
-        return {"error": str(e), "time": round(time.time() - t0, 2)}
-
 DOWNLOAD_DIR = os.path.join(tempfile.gettempdir(), "streamaura_downloads")
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
@@ -303,6 +293,37 @@ async def extract_tiktok_direct(url: str):
                 continue
     except Exception as e:
         print(f"TikTok Direct Extractor notice: {e}")
+
+    # Tier 2: KnightBot public resolver (TikWM is blocked on some cloud/datacenter IPs)
+    try:
+        async with httpx.AsyncClient(timeout=9.0) as client:
+            resp = await client.get(
+                "https://knightbotapi.stream/api/download/tiktok",
+                params={"apikey": "knight", "url": url},
+            )
+            if resp.status_code == 200:
+                res = resp.json()
+                result = res.get("result") or {}
+                dl_url = result.get("download") or result.get("dl_url") or result.get("dl")
+                if res.get("success") and dl_url and result.get("type") == "video":
+                    print("KnightBot TikTok Extractor Success")
+                    return {
+                        "id": str(uuid.uuid4()),
+                        "url": url,
+                        "title": result.get("title") or "TikTok Video",
+                        "thumbnail": result.get("thumbnail"),
+                        "duration": "TikTok Video",
+                        "author": "@TikTok Creator",
+                        "platform": "TikTok",
+                        "mediaType": "video",
+                        "qualities": [
+                            {"quality": "1080p Full HD (No Watermark)", "format": "MP4", "resolution": "Video", "size": "HD Quality", "url": dl_url},
+                            {"quality": "720p HD (No Watermark)", "format": "MP4", "resolution": "Video", "size": "Fast Download", "url": dl_url},
+                        ],
+                    }
+    except Exception as e:
+        print(f"KnightBot TikTok Extractor notice: {e}")
+
     return None
 
 def extract_youtube_id(url: str) -> str:
