@@ -535,7 +535,7 @@ const Layout: React.FC<LayoutProps> = ({
         ref={mainRef}
         className={`flex-1 md:h-screen md:overflow-y-auto overflow-x-hidden custom-scrollbar ${isMobileMenuOpen ? 'blur-sm brightness-90 md:blur-none md:brightness-100' : ''}`}
       >
-        <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6">
+        <div className="p-4 md:p-8 pb-28 md:pb-8 max-w-7xl mx-auto space-y-6">
           <AnimatePresence>
             {showBackButton && (
               <motion.div 
@@ -570,13 +570,50 @@ const Layout: React.FC<LayoutProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.5, y: 50 }}
             onClick={scrollToTop}
-            className="fixed bottom-6 right-6 z-[999] p-4 rounded-full gradient-bg border border-white/10 shadow-2xl text-white hover:scale-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center"
+            className="fixed bottom-24 right-5 md:bottom-6 md:right-6 z-[999] p-4 rounded-full gradient-bg border border-white/10 shadow-2xl text-white hover:scale-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center"
             title="Scroll to top"
           >
             <ArrowUp className="w-5 h-5" />
           </motion.button>
         )}
       </AnimatePresence>
+
+      {/* Mobile Bottom Nav (Liquid Glass) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[1000] px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-2 pointer-events-none">
+        <div className="pointer-events-auto mx-auto max-w-md rounded-[28px] border border-white/20 dark:border-white/10 bg-white/35 dark:bg-black/25 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_8px_32px_rgba(0,0,0,0.18)] px-2 py-2">
+          <div className="flex items-center justify-around gap-1">
+            {[
+              { id: 'home' as ViewType, label: 'Home', icon: Home },
+              { id: 'music' as ViewType, label: 'Music', icon: Music },
+              { id: 'cinema' as ViewType, label: 'Cinema', icon: Tv },
+              { id: 'games' as ViewType, label: 'Games', icon: Gamepad2 },
+              { id: 'profile' as ViewType, label: 'Profile', icon: User },
+            ].map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => { onTabChange(item.id); setIsMobileMenuOpen(false); }}
+                  className={`relative flex flex-col items-center justify-center gap-1 min-w-[64px] px-3 py-2 rounded-2xl transition-all duration-300 ${
+                    isActive ? 'text-primary' : 'text-slate-600 dark:text-white/70 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.div
+                      layoutId="mobile-nav-active"
+                      className="absolute inset-0 rounded-2xl bg-white/55 dark:bg-white/10 border border-white/40 dark:border-white/10 shadow-sm"
+                      transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                    />
+                  )}
+                  <Icon className={`relative z-10 w-5 h-5 ${isActive ? 'scale-110' : ''} transition-transform duration-300`} />
+                  <span className={`relative z-10 text-[10px] font-bold tracking-wide ${isActive ? 'opacity-100' : 'opacity-80'}`}>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </nav>
     </div>
   );
 };
