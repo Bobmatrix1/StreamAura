@@ -392,12 +392,13 @@ async def extract_youtube_rapidapi(url: str):
                         
                         if v_url and label not in seen_labels:
                             seen_labels.add(label)
+                            dl_url = v_url + ("#token=proxy" if "smvd.xyz" in v_url and "token=" not in v_url else "")
                             formats.append({
                                 "quality": f"{label} High Quality",
                                 "format": "MP4" if "mp4" in mime else "WEBM",
                                 "resolution": label,
                                 "size": size_text,
-                                "url": v_url
+                                "url": dl_url
                             })
 
                     audios = c0.get("audios", [])
@@ -406,12 +407,13 @@ async def extract_youtube_rapidapi(url: str):
                         meta = a.get("metadata", {})
                         size_text = meta.get("content_length_text") or "Audio"
                         if a_url:
+                            dl_url = a_url + ("#token=proxy" if "smvd.xyz" in a_url and "token=" not in a_url else "")
                             formats.append({
                                 "quality": "Original Audio (MP3/M4A)",
                                 "format": "MP3",
                                 "resolution": "Audio",
                                 "size": size_text,
-                                "url": a_url
+                                "url": dl_url
                             })
                             break
 
