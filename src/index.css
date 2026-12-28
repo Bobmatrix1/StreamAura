@@ -867,27 +867,6 @@ body.modal-open main {
   color: var(--crave-text-muted) !important;
 }
 
-.crave-select {
-  background-color: var(--crave-input-bg) !important;
-  color: var(--crave-text) !important;
-  border: 1px solid var(--crave-border) !important;
-  color-scheme: dark;
-}
-
-.light .crave-select {
-  color-scheme: light;
-}
-
-.crave-select option {
-  background: #151724;
-  color: #f8fafc;
-}
-
-.light .crave-select option {
-  background: #ffffff;
-  color: #0f172a;
-}
-
 .crave-scroll-x {
   overflow-x: auto;
   scrollbar-width: none;
@@ -912,5 +891,27 @@ body.modal-open main {
 
 .crave-shell.sm\:border {
   border-color: var(--crave-border);
+}
+
+.crave-loc-divide > * + * {
+  border-top: 1px solid var(--crave-border);
+}
+
+.crave-loc-row {
+  transition: background 0.15s ease;
+}
+
+.crave-loc-row:hover {
+  background: var(--crave-surface-hover);
+}
+
+.crave-loc-row-active,
+.crave-loc-row-active:hover {
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.crave-loc-icon {
+  background: var(--crave-surface);
+  border: 1px solid var(--crave-border);
 }
 

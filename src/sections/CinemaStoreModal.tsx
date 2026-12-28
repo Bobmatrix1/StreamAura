@@ -21,7 +21,7 @@ import {
   Clock,
   Check,
   Search,
-  SlidersHorizontal,
+  GraduationCap,
   Popcorn,
   Share2,
   Copy,
@@ -46,6 +46,7 @@ import { STORE_CATEGORIES } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { API_BASE_URL } from '../api/mediaApi';
 import { collection, onSnapshot, doc, updateDoc } from 'firebase/firestore';
+import { CustomPlatformDropdown } from '../components/ui/CustomPlatformDropdown';
 import {
   LAGOS_LOCATION_CATEGORIES,
   searchLagosLocations,
@@ -66,12 +67,22 @@ const SORT_OPTIONS: { value: StoreSortOption; label: string }[] = [
   { value: 'featured', label: 'Featured' },
   { value: 'best-sellers', label: 'Best sellers' },
   { value: 'rating', label: 'Top rated' },
-  { value: 'discount-highest', label: 'Biggest savings' },
-  { value: 'price-asc', label: 'Price: low to high' },
-  { value: 'price-desc', label: 'Price: high to low' },
+  { value: 'discount-highest', label: 'Big discounts' },
+  { value: 'price-asc', label: 'Lowest price' },
+  { value: 'price-desc', label: 'Highest price' },
   { value: 'delivery-fastest', label: 'Fastest delivery' },
   { value: 'newest', label: 'New arrivals' }
 ];
+
+const LOCATION_CHIP_LABELS: Record<string, string> = {
+  all: 'All areas',
+  schools: 'Campuses',
+  island: 'Island & Lekki',
+  'mainland-central': 'Yaba & Surulere',
+  'ikeja-central': 'Ikeja',
+  'mainland-west': 'Mainland West',
+  special: 'Statewide'
+};
 
 interface CinemaStoreModalProps {
   isOpen: boolean;
@@ -373,6 +384,7 @@ export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onCl
   const [locationSearchTerm, setLocationSearchTerm] = useState('');
   const [locationCategoryFilter, setLocationCategoryFilter] = useState('all');
   const [customLocationInput, setCustomLocationInput] = useState('');
+  const [isManualLocationOpen, setIsManualLocationOpen] = useState(false);
 
   // Product Detail Page State
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -485,6 +497,8 @@ export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onCl
       address: prev.address ? prev.address : (trimmed === 'All Lagos Locations' ? '' : trimmed)
     }));
     setIsLocationModalOpen(false);
+    setLocationSearchTerm('');
+    setIsManualLocationOpen(false);
     toast.success(`Delivery area set to ${trimmed}`);
   };
 
@@ -1054,8 +1068,20 @@ export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onCl
   // Effective area for deliverability checks ("All Lagos Locations" means no area restriction)
   const effectiveDeliveryArea = useMemo(() => {
     const trimmed = (userLocation || '').trim();
-    return trimmed && trimmed !== 'All Lagos Locations' ? trimmed : '';
+    const lower = trimmed.toLowerCase();
+    if (!trimmed || lower === 'all lagos locations' || lower.includes('statewide')) return '';
+    return trimmed;
   }, [userLocation]);
+
+  // Close location picker with Escape key
+  useEffect(() => {
+    if (!isLocationModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsLocationModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isLocationModalOpen]);
 
   // Brands shown on root menu (filtered by deliverability)
   const rootBrands = useMemo(() => {
@@ -1140,7 +1166,8 @@ export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onCl
   };
 
   const filteredModalLocations = useMemo(() => {
-    return searchLagosLocations(locationSearchTerm, locationCategoryFilter);
+    return searchLagosLocations(locationSearchTerm, locationCategoryFilter)
+      .filter(loc => loc.id !== 'all-lagos-statewide');
   }, [locationSearchTerm, locationCategoryFilter]);
 
   const undeliverableCartItems = useMemo(() => {
@@ -1200,20 +1227,14 @@ export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onCl
     : 'Fresh snacks & drinks, delivered to you';
 
   const renderSortDropdown = () => (
-    <div className="relative shrink-0">
-      <SlidersHorizontal className="w-3.5 h-3.5 crave-icon-amber absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-      <select
-        aria-label="Sort products"
-        value={sortBy}
-        onChange={(e) => setSortBy(e.target.value as StoreSortOption)}
-        className="crave-select h-11 pl-9 pr-8 rounded-2xl text-xs font-medium appearance-none cursor-pointer outline-none"
-      >
-        {SORT_OPTIONS.map(opt => (
-          <option key={opt.value} value={opt.value}>{opt.label}</option>
-        ))}
-      </select>
-      <ChevronDown className="w-3.5 h-3.5 crave-icon-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-    </div>
+    <CustomPlatformDropdown
+      value={sortBy}
+      onChange={(val) => setSortBy(val as StoreSortOption)}
+      options={SORT_OPTIONS}
+      placeholder="Featured"
+      variant="gold"
+      className="w-[162px] sm:w-[205px] shrink-0 [&>button]:h-11 [&>button]:py-0 [&>button]:font-medium"
+    />
   );
 
   const renderSearchInput = (placeholder: string) => (
@@ -1801,8 +1822,8 @@ export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onCl
                         })()}
 
                         {/* Search & Sort */}
-                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                          {renderSearchInput(`Search ${selectedVendorStore.name} menu...`)}
+                        <div className="flex items-center gap-2.5">
+                          {renderSearchInput('Search this menu...')}
                           {renderSortDropdown()}
                         </div>
 
@@ -1981,8 +2002,8 @@ export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onCl
                         {productCategories.length > 0 && renderCategoryChips(['all', ...productCategories])}
 
                         {/* Search & Sort */}
-                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                          {renderSearchInput('Search snacks, drinks, or brands...')}
+                        <div className="flex items-center gap-2.5">
+                          {renderSearchInput('Search snacks, drinks...')}
                           {renderSortDropdown()}
                         </div>
 
@@ -2550,24 +2571,33 @@ export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onCl
       {/* Location Picker Modal */}
       <AnimatePresence>
         {isLocationModalOpen && (
-          <div key="lagos-location-modal-container" className="fixed inset-0 z-[3600] flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-lg touch-none overscroll-none">
+          <div
+            key="lagos-location-modal-container"
+            onClick={() => setIsLocationModalOpen(false)}
+            className="fixed inset-0 z-[3600] flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-md touch-none overscroll-none"
+          >
             <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 14 }}
+              initial={{ opacity: 0, scale: 0.97, y: 14 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 14 }}
+              exit={{ opacity: 0, scale: 0.97, y: 14 }}
+              transition={{ type: 'spring', damping: 28, stiffness: 320 }}
               onClick={(e) => e.stopPropagation()}
-              className="crave-shell w-full max-w-xl max-h-[88vh] flex flex-col rounded-[28px] border shadow-2xl overflow-hidden overscroll-contain"
+              className="crave-shell w-full max-w-lg h-[84vh] max-h-[700px] flex flex-col rounded-[28px] border shadow-2xl overflow-hidden overscroll-contain"
             >
               {/* Header */}
-              <div className="px-5 py-4 border-b crave-border flex items-start justify-between gap-3 shrink-0">
-                <div className="space-y-1">
-                  <h3 className="crave-text text-base sm:text-lg font-bold flex items-center gap-2">
-                    <MapPin className="w-4 h-4 crave-icon-amber" />
-                    Delivery area
-                  </h3>
-                  <p className="crave-text-muted text-xs">
-                    Pick your campus, estate, or area to find kitchens that deliver to you.
-                  </p>
+              <div className="px-5 pt-5 pb-4 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-500/20 flex items-center justify-center shrink-0">
+                    <MapPin className="w-5 h-5 crave-icon-amber" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="crave-text text-base sm:text-lg font-bold tracking-tight leading-tight">
+                      Delivery location
+                    </h3>
+                    <p className="crave-text-muted text-xs mt-0.5">
+                      Choose where you want your order delivered
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -2579,142 +2609,224 @@ export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onCl
                 </button>
               </div>
 
-              {/* Current Area Bar */}
-              {userLocation && (
-                <div className="px-5 py-2.5 bg-amber-500/10 border-b border-amber-500/20 flex items-center justify-between gap-3 shrink-0">
-                  <div className="flex items-center gap-2 text-xs font-medium crave-text truncate">
-                    <CheckCircle2 className="w-4 h-4 crave-icon-emerald shrink-0" />
-                    <span className="truncate">{userLocation}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleClearUserLocation}
-                    className="crave-icon-rose text-xs font-medium hover:underline shrink-0 cursor-pointer"
-                  >
-                    Clear
-                  </button>
-                </div>
-              )}
-
-              {/* Search & Category Tabs */}
-              <div className="p-4 sm:p-5 pb-3 shrink-0 space-y-3">
+              {/* Search & Category Chips */}
+              <div className="px-5 pb-3 space-y-3 shrink-0">
                 <div className="relative">
-                  <Search className="w-4 h-4 crave-icon-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 crave-icon-muted absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={locationSearchTerm}
                     onChange={(e) => setLocationSearchTerm(e.target.value)}
-                    placeholder="Search UNILAG, Lekki, Yaba, Ikeja, Surulere..."
-                    className="crave-input w-full h-11 rounded-2xl pl-10 pr-9 text-xs sm:text-sm font-medium outline-none"
+                    placeholder="Search area, campus, estate or hostel..."
+                    className="crave-input w-full h-12 rounded-2xl pl-11 pr-10 text-[13px] font-medium outline-none"
                   />
                   {locationSearchTerm && (
                     <button
                       type="button"
                       onClick={() => setLocationSearchTerm('')}
                       aria-label="Clear location search"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full crave-hover-soft cursor-pointer"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center crave-hover-soft cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5 crave-icon-muted" />
                     </button>
                   )}
                 </div>
 
-                <div className="crave-scroll-x flex items-center gap-2 pb-0.5">
-                  {LAGOS_LOCATION_CATEGORIES.map((cat, catIdx) => (
+                <div className="crave-scroll-x flex items-center gap-2">
+                  {[{ id: 'all' }, ...LAGOS_LOCATION_CATEGORIES].map(cat => (
                     <button
-                      key={cat.id || `loc-cat-${catIdx}`}
+                      key={cat.id}
                       type="button"
                       onClick={() => setLocationCategoryFilter(cat.id)}
-                      className={`crave-chip ${locationCategoryFilter === cat.id ? 'crave-chip-active' : ''} h-8 px-3 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer`}
+                      className={`crave-chip ${locationCategoryFilter === cat.id ? 'crave-chip-active' : ''} h-9 px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer`}
                     >
-                      {cat.icon ? `${cat.icon} ` : ''}{cat.name}
+                      {LOCATION_CHIP_LABELS[cat.id] || cat.id}
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* Locations List */}
-              <div className="flex-1 overflow-y-auto px-4 sm:px-5 pb-4 space-y-2.5 custom-scrollbar overscroll-contain">
-                <button
-                  type="button"
-                  onClick={() => handleSelectLocation('All Lagos Locations')}
-                  className={`crave-glass w-full p-3.5 rounded-2xl text-left flex items-center justify-between gap-3 cursor-pointer ${userLocation === 'All Lagos Locations' ? '!border-emerald-500/50' : ''}`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-emerald-500/10 flex items-center justify-center shrink-0">
-                      <Globe className="w-4 h-4 crave-icon-emerald" />
+              {/* Current Area Bar */}
+              {userLocation && (
+                <div className="px-5 pb-3 shrink-0">
+                  <div className="crave-glass rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <CheckCircle2 className="w-4 h-4 crave-icon-emerald shrink-0" />
+                      <span className="crave-text-muted text-xs shrink-0">Delivering to</span>
+                      <span className="crave-text text-xs font-semibold truncate">
+                        {effectiveDeliveryArea || 'All Lagos areas'}
+                      </span>
                     </div>
-                    <div>
-                      <p className="crave-text text-xs font-semibold">All Lagos locations</p>
-                      <p className="crave-text-muted text-[11px]">Show stores delivering across Lagos</p>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={handleClearUserLocation}
+                      className="crave-btn-ghost h-7 px-2.5 rounded-full text-[11px] font-medium shrink-0 cursor-pointer"
+                    >
+                      Clear
+                    </button>
                   </div>
-                  {userLocation === 'All Lagos Locations' && (
-                    <Check className="w-4 h-4 crave-icon-emerald shrink-0" />
-                  )}
-                </button>
+                </div>
+              )}
 
-                {filteredModalLocations.length === 0 ? (
-                  <div className="py-8 text-center space-y-1.5">
-                    <p className="crave-text-2 text-xs">No area matching "{locationSearchTerm}"</p>
-                    <p className="crave-text-muted text-xs">Type your exact hostel or estate below.</p>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {/* Locations List */}
+              <div className="flex-1 min-h-0 overflow-y-auto px-5 pb-5 custom-scrollbar overscroll-contain">
+                <div className="flex items-center justify-between mb-2 px-0.5">
+                  <p className="crave-text-muted text-[11px] font-medium truncate pr-2">
+                    {locationSearchTerm.trim()
+                      ? `Matches for "${locationSearchTerm.trim()}"`
+                      : locationCategoryFilter === 'all'
+                      ? 'Browse by area or campus'
+                      : LAGOS_LOCATION_CATEGORIES.find(c => c.id === locationCategoryFilter)?.name || 'Locations'}
+                  </p>
+                  {(filteredModalLocations.length > 0 || locationCategoryFilter === 'all' || locationCategoryFilter === 'special') && (
+                    <span className="crave-text-muted text-[11px] shrink-0">
+                      {filteredModalLocations.length + (locationCategoryFilter === 'all' || locationCategoryFilter === 'special' ? 1 : 0)} places
+                    </span>
+                  )}
+                </div>
+
+                {(filteredModalLocations.length > 0 || locationCategoryFilter === 'all' || locationCategoryFilter === 'special') && (
+                  <div className="crave-glass rounded-3xl overflow-hidden crave-loc-divide">
+                    {(locationCategoryFilter === 'all' || locationCategoryFilter === 'special') && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectLocation('All Lagos Locations')}
+                        className={`crave-loc-row ${!effectiveDeliveryArea && userLocation ? 'crave-loc-row-active' : ''} w-full px-3.5 py-3 flex items-center gap-3 text-left cursor-pointer`}
+                      >
+                        <div className="w-9 h-9 rounded-xl bg-emerald-500/10 flex items-center justify-center shrink-0">
+                          <Globe className="w-4 h-4 crave-icon-emerald" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="crave-text text-[13px] font-medium leading-snug truncate">All Lagos areas</p>
+                          <p className="crave-text-muted text-[11px] truncate mt-0.5">Browse kitchens across Lagos with no area filter</p>
+                        </div>
+                        {(!effectiveDeliveryArea && userLocation) ? (
+                          <span className="w-5 h-5 rounded-full bg-amber-500 flex items-center justify-center shrink-0">
+                            <Check className="w-3 h-3" style={{ color: '#1c1305' }} />
+                          </span>
+                        ) : (
+                          <ChevronRight className="w-4 h-4 crave-text-muted opacity-35 shrink-0" />
+                        )}
+                      </button>
+                    )}
+
                     {filteredModalLocations.map((loc, locIdx) => {
-                      const isSelected = userLocation.toLowerCase() === loc.name.toLowerCase();
+                      const isSelected = userLocation.trim().toLowerCase() === loc.name.toLowerCase();
                       return (
                         <button
                           key={loc.id || `lagos-loc-${locIdx}`}
                           type="button"
                           onClick={() => handleSelectLocation(loc.name)}
-                          className={`crave-glass p-3 rounded-2xl text-left flex items-center justify-between gap-2.5 cursor-pointer transition-all hover:border-amber-500/40 ${isSelected ? '!border-amber-500/60 !bg-amber-500/10' : ''}`}
+                          className={`crave-loc-row ${isSelected ? 'crave-loc-row-active' : ''} w-full px-3.5 py-3 flex items-center gap-3 text-left cursor-pointer`}
                         >
-                          <div className="min-w-0">
-                            <p className="crave-text text-xs font-semibold truncate flex items-center gap-1.5">
-                              <span>{LAGOS_LOCATION_CATEGORIES.find(c => c.id === loc.category)?.icon || (loc.isSchool ? '🏫' : '📍')}</span>
-                              <span className="truncate">{loc.name}</span>
-                            </p>
-                            {loc.subArea && (
-                              <p className="crave-text-muted text-[10px] truncate mt-0.5 pl-5">{loc.subArea}</p>
+                          <div className="crave-loc-icon w-9 h-9 rounded-xl flex items-center justify-center shrink-0">
+                            {loc.isSchool ? (
+                              <GraduationCap className="w-4 h-4 crave-icon-amber" />
+                            ) : (
+                              <MapPin className="w-4 h-4 crave-text-muted" />
                             )}
                           </div>
-                          {isSelected && <Check className="w-4 h-4 crave-icon-amber shrink-0" />}
+                          <div className="min-w-0 flex-1">
+                            <p className="crave-text text-[13px] font-medium leading-snug truncate">{loc.name}</p>
+                            {loc.subArea && (
+                              <p className="crave-text-muted text-[11px] truncate mt-0.5">{loc.subArea}</p>
+                            )}
+                          </div>
+                          {isSelected ? (
+                            <span className="w-5 h-5 rounded-full bg-amber-500 flex items-center justify-center shrink-0">
+                              <Check className="w-3 h-3" style={{ color: '#1c1305' }} />
+                            </span>
+                          ) : (
+                            <ChevronRight className="w-4 h-4 crave-text-muted opacity-35 shrink-0" />
+                          )}
                         </button>
                       );
                     })}
                   </div>
                 )}
+
+                {filteredModalLocations.length === 0 && (
+                  <div className="crave-glass rounded-3xl py-10 px-5 text-center space-y-3">
+                    <div className="w-11 h-11 rounded-2xl bg-amber-500/10 flex items-center justify-center mx-auto">
+                      <Search className="w-5 h-5 crave-icon-amber" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="crave-text text-sm font-semibold">No matching area found</p>
+                      <p className="crave-text-muted text-xs max-w-[270px] mx-auto leading-relaxed">
+                        {locationSearchTerm.trim()
+                          ? `We couldn't find "${locationSearchTerm.trim()}" in our directory. You can still use it as your delivery area.`
+                          : 'Try a different category or browse all areas.'}
+                      </p>
+                    </div>
+                    {locationSearchTerm.trim() ? (
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectLocation(locationSearchTerm.trim())}
+                          className="crave-btn-primary h-10 px-4 rounded-full text-xs font-semibold cursor-pointer"
+                        >
+                          Use "{locationSearchTerm.trim()}"
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setLocationSearchTerm(''); setLocationCategoryFilter('all'); }}
+                          className="crave-btn-ghost h-10 px-4 rounded-full text-xs font-medium cursor-pointer"
+                        >
+                          Show all
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => { setLocationSearchTerm(''); setLocationCategoryFilter('all'); }}
+                        className="crave-btn-primary h-10 px-5 rounded-full text-xs font-semibold cursor-pointer"
+                      >
+                        Show all areas
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {/* Custom Location Input Footer */}
-              <div className="p-4 sm:p-5 border-t crave-border shrink-0 space-y-2">
-                <label className="crave-text-muted text-xs font-medium block">
-                  Can't find your exact spot? Enter it manually:
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={customLocationInput}
-                    onChange={(e) => setCustomLocationInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddCustomLocation();
-                      }
-                    }}
-                    placeholder="e.g. UNILAG Moremi Hall, Lekki Phase 1..."
-                    className="crave-input flex-1 h-11 rounded-2xl px-3.5 text-xs sm:text-sm font-medium outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddCustomLocation}
-                    disabled={!customLocationInput.trim()}
-                    className="crave-btn-primary px-4 h-11 rounded-2xl text-xs font-semibold shrink-0"
-                  >
-                    Use area
-                  </button>
-                </div>
+              {/* Manual Entry Footer */}
+              <div className="px-5 py-3.5 border-t crave-border shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsManualLocationOpen(v => !v)}
+                  className="w-full flex items-center justify-between gap-2 py-0.5 cursor-pointer"
+                >
+                  <span className="crave-text-2 text-xs font-medium flex items-center gap-2">
+                    <Plus className="w-3.5 h-3.5 crave-icon-amber" />
+                    Enter a custom location manually
+                  </span>
+                  <ChevronDown className={`w-4 h-4 crave-text-muted transition-transform duration-200 ${isManualLocationOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {isManualLocationOpen && (
+                  <div className="pt-3 flex gap-2">
+                    <input
+                      type="text"
+                      value={customLocationInput}
+                      onChange={(e) => setCustomLocationInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddCustomLocation();
+                        }
+                      }}
+                      placeholder="e.g. Moremi Hall Block C or 14B Admiralty Way"
+                      className="crave-input flex-1 min-w-0 h-11 rounded-2xl px-3.5 text-xs sm:text-[13px] font-medium outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomLocation}
+                      disabled={!customLocationInput.trim()}
+                      className="crave-btn-primary px-4 h-11 rounded-2xl text-xs font-semibold shrink-0"
+                    >
+                      Use area
+                    </button>
+                  </div>
+                )}
               </div>
             </motion.div>
           </div>
