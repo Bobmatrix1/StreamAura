@@ -2527,9 +2527,9 @@ async def download_media(
 
     # 1. Fast Direct CDN Streaming for direct media links (Excluding YouTube/googlevideo)
     is_direct_cdn = any(cdn in lower_u for cdn in [
-        "tikwm.com", "tiktokcdn.com", "cdninstagram.com", "fbcdn.net", 
+        "tikwm.com", "tiktokcdn", "tiktok.com/video/", ".tiktok.com/", "cdninstagram.com", "fbcdn.net",
         "twimg.com"
-    ]) or (not is_audio and any(cdn in lower_u for cdn in [".mp4", "mime=video", "bytestart=", "token="]) and "googlevideo.com" not in lower_u)
+    ]) or (not is_audio and any(cdn in lower_u for cdn in [".mp4", "mime=video", "mime_type=video", "bytestart=", "token="]) and "googlevideo.com" not in lower_u)
     
     # Direct CDN for genuine MP3 audio (e.g. soundcloud cdn ending in .mp3, but not googlevideo Opus)
     if is_audio and ".mp3" in lower_u and not any(yt in lower_u for yt in ["youtube.com", "youtu.be", "googlevideo.com"]):
@@ -2559,7 +2559,7 @@ async def download_media(
                         
                         background_tasks.add_task(lambda: os.path.exists(temp_path) and os.remove(temp_path))
                         media_type = "audio/mpeg" if safe_filename.endswith(".mp3") else "video/mp4"
-                        return FileResponse(path=temp_path, filename=safe_filename, media_type=media_type)
+                        return FileResponse(path=temp_path, filename=safe_filename, media_type=media_type, headers={"Access-Control-Allow-Origin": "*"})
         except Exception as direct_err:
             print(f"Direct stream download notice (switching to yt-dlp): {direct_err}")
 
