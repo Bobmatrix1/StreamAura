@@ -495,6 +495,7 @@ export const signInWithGoogle = async (): Promise<GoogleSignInResult | null> => 
         displayName: user.displayName || 'Anonymous',
         photoURL: user.photoURL,
         isAdmin: false,
+        isMovieManager: false,
         createdAt: Date.now(),
         lastActive: Date.now(),
         referralBalance: 0,

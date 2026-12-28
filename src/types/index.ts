@@ -6,6 +6,7 @@ export interface User {
   photoURL: string | null;
   isAdmin: boolean;
   isVendor?: boolean;
+  isMovieManager?: boolean;
   createdAt: number;
   referralBalance: number;
   bonusBalance?: number; // Legacy balance
@@ -158,7 +159,7 @@ export interface Toast {
 }
 
 // App state types
-export type ViewType = MediaType | 'home' | 'bulk' | 'history' | 'admin' | 'notifications' | 'about' | 'privacy' | 'terms' | 'cookies' | 'contact' | 'cinema' | 'snacks' | 'wallet' | 'referral' | 'games' | 'profile' | 'vendor';
+export type ViewType = MediaType | 'home' | 'bulk' | 'history' | 'admin' | 'notifications' | 'about' | 'privacy' | 'terms' | 'cookies' | 'contact' | 'cinema' | 'snacks' | 'wallet' | 'referral' | 'games' | 'profile' | 'vendor' | 'movie-manager';
 
 export interface AppState {
   isAuthenticated: boolean;

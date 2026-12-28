@@ -266,6 +266,86 @@ const preloadedImageUrls = new Set<string>();
 
 const MovieDownloader: React.FC = () => {
   const { user, requireAuth } = useAuth();
+
+  // Aura Library (manager-uploaded movies)
+  const [auraLibraryMovies, setAuraLibraryMovies] = useState<any[]>([]);
+  const [libraryActionMovie, setLibraryActionMovie] = useState<any | null>(null);
+  const [soloPlayerMovie, setSoloPlayerMovie] = useState<any | null>(null);
+  const [creatingRoom, setCreatingRoom] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(`${mediaApi.API_BASE_URL}/api/cinema/movie-library`);
+        const data = await res.json();
+        setAuraLibraryMovies(Array.isArray(data.items) ? data.items : []);
+      } catch (e) {
+        // silent
+      }
+    })();
+  }, []);
+
+  const handleWatchSolo = (movie: any) => {
+    setLibraryActionMovie(null);
+    setSoloPlayerMovie(movie);
+  };
+
+  const handleDownloadLibraryMovie = async (movie: any) => {
+    const url = movie.video_url || movie.movie_file;
+    if (!url) return showError('No downloadable file for this movie');
+    try {
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.download = `${(movie.title || 'movie').replace(/[^a-z0-9]/gi, '_')}.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch {
+      window.open(url, '_blank');
+    }
+  };
+
+  const handleWatchInPublicRoom = async (movie: any) => {
+    requireAuth(async () => {
+      try {
+        setCreatingRoom(true);
+        const { auth } = await import('../lib/firebase');
+        const token = await auth.currentUser?.getIdToken();
+        const payload = {
+          room_name: `${movie.title} - Public Room`,
+          room_type: 'free',
+          content_type: 'movie',
+          movie_title: movie.title,
+          movie_cover_image: movie.poster_url || movie.thumbnail || '',
+          movie_file: movie.video_url || movie.movie_file || '',
+          description: movie.description || `Watch ${movie.title} together on StreamAura.`,
+          release_year: movie.year || '',
+        };
+        const res = await fetch(`${mediaApi.API_BASE_URL}/api/cinema/rooms/create`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error((data as any).detail || 'Failed to create room');
+        const roomId = (data as any).room_id || (data as any).id;
+        showSuccess('Public room created');
+        setLibraryActionMovie(null);
+        if (roomId) {
+          sessionStorage.setItem('aura_active_cinema_room_id', String(roomId));
+        }
+        sessionStorage.setItem('aura_active_view', 'cinema');
+        window.location.href = `${window.location.pathname}?tab=cinema${roomId ? `&room=${encodeURIComponent(String(roomId))}` : ''}`;
+      } catch (e: any) {
+        showError(e.message || 'Failed to create public room');
+      } finally {
+        setCreatingRoom(false);
+      }
+    });
+  };
+
   const [query, setQuery] = useState(movieGlobalCache.query);
   const [searchType, setSearchType] = useState<'movie' | 'series'>(movieGlobalCache.searchType);
   const [activeTab, setActiveTab] = useState<'search' | 'library'>(movieGlobalCache.activeTab);
@@ -1509,6 +1589,44 @@ const MovieDownloader: React.FC = () => {
         </div>
       )}
 
+      {/* Aura Library (Manager uploads) */}
+      {auraLibraryMovies.length > 0 && activeTab === 'search' && !activeSection && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400"><Film className="w-4 h-4" /></div>
+              <div>
+                <h3 className="text-base sm:text-lg font-black uppercase tracking-tight text-white">Aura Library</h3>
+                <p className="text-[11px] text-white/45">Uploaded by StreamAura team • watch solo, host a public room, or download</p>
+              </div>
+            </div>
+            <span className="text-[10px] font-bold text-white/40 uppercase">{auraLibraryMovies.length} titles</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4">
+            {auraLibraryMovies.map((movie: any, idx: number) => (
+              <div key={`aura-lib-${movie.id || idx}`} onClick={() => setLibraryActionMovie(movie)} style={{ contentVisibility: 'auto', containIntrinsicSize: '220px 330px' }} className="group cursor-pointer overflow-hidden rounded-2xl border border-cyan-500/20 hover:border-cyan-500/50 bg-[#080d1a] hover:bg-[#0c1428] shadow-sm transition-[border-color,background-color] duration-200 flex flex-col h-full select-none">
+                <div className="aspect-[2/3] relative overflow-hidden bg-[#0a0f20]">
+                  {movie.poster_url || movie.thumbnail ? (
+                    <img src={movie.poster_url || movie.thumbnail} alt={movie.title} loading="lazy" decoding="async" className="w-full h-full object-cover md:group-hover:scale-105 md:transition-transform md:duration-300" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center bg-gradient-to-b from-[#0f172a] to-[#080d1a]"><Film className="w-8 h-8 text-cyan-400/30" /></div>
+                  )}
+                  <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 via-black/30 to-transparent pointer-events-none" />
+                  <div className="absolute top-2 left-2"><span className="px-2 py-0.5 rounded-md bg-cyan-600 text-[8px] font-black text-white uppercase tracking-wider shadow-md">AURA LIBRARY</span></div>
+                </div>
+                <div className="p-2 sm:p-2.5 flex-1 flex flex-col justify-between bg-gradient-to-b from-[#080d1a] to-[#0c1322]">
+                  <h4 className="font-bold text-[11px] sm:text-xs uppercase truncate text-white group-hover:text-cyan-400 transition-colors">{movie.title}</h4>
+                  <div className="flex items-center justify-between gap-2 mt-1 text-[10px] text-white/50 font-bold">
+                    {movie.year ? <span className="uppercase">{movie.year}</span> : <span />}
+                    <span className="text-cyan-400 font-mono text-[9px]">WATCH</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* 2. Header Banner & Mode Switches (StreamAura Cinema Card) */}
       <div className="space-y-4">
         <div className="flex flex-col md:flex-row items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl bg-gradient-to-r from-[#0b1021] via-[#0d1630] to-[#120e29] border border-white/10 shadow-2xl relative overflow-hidden">
@@ -2739,6 +2857,58 @@ const MovieDownloader: React.FC = () => {
                 <p className="text-[10px] text-white/40 uppercase font-black tracking-widest">
                   StreamAura High-Bitrate Cinema Cloud Delivery
                 </p>
+              </div>
+            </div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
+
+      {/* Aura Library action modal */}
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {libraryActionMovie && (
+            <div className="fixed inset-0 w-screen h-screen bg-black/80 md:backdrop-blur-md flex items-center justify-center z-[99999] p-4" onClick={() => !creatingRoom && setLibraryActionMovie(null)}>
+              <motion.div initial={{ opacity: 0, scale: 0.95, y: 16 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 16 }} onClick={(e) => e.stopPropagation()} className="w-full max-w-lg rounded-3xl overflow-hidden border border-white/10 bg-[#0b1021] shadow-2xl">
+                <div className="relative h-44 bg-black">
+                  {libraryActionMovie.poster_url || libraryActionMovie.thumbnail ? (
+                    <img src={libraryActionMovie.poster_url || libraryActionMovie.thumbnail} alt={libraryActionMovie.title} className="w-full h-full object-cover opacity-70" />
+                  ) : null}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0b1021] via-black/30 to-transparent" />
+                  <button onClick={() => !creatingRoom && setLibraryActionMovie(null)} className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/50 text-white flex items-center justify-center border border-white/10"><X className="w-4 h-4" /></button>
+                  <div className="absolute bottom-4 left-4 right-4">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-cyan-400">Aura Library</p>
+                    <h3 className="text-xl font-black text-white uppercase leading-tight">{libraryActionMovie.title}</h3>
+                    <p className="text-[11px] text-white/60 mt-1">{libraryActionMovie.year || ''} {libraryActionMovie.genre ? `• ${libraryActionMovie.genre}` : ''}</p>
+                  </div>
+                </div>
+                <div className="p-4 space-y-3">
+                  {libraryActionMovie.description ? <p className="text-xs text-white/60 line-clamp-3">{libraryActionMovie.description}</p> : null}
+                  <button onClick={() => handleWatchSolo(libraryActionMovie)} className="w-full h-12 rounded-2xl bg-cyan-600 hover:bg-cyan-500 text-white font-black uppercase text-xs tracking-wider flex items-center justify-center gap-2"><Play className="w-4 h-4 fill-current" /> Watch Solo</button>
+                  <button onClick={() => handleWatchInPublicRoom(libraryActionMovie)} disabled={creatingRoom} className="w-full h-12 rounded-2xl bg-purple-600 hover:bg-purple-500 disabled:opacity-60 text-white font-black uppercase text-xs tracking-wider flex items-center justify-center gap-2">{creatingRoom ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />} Watch in Public Room</button>
+                  <button onClick={() => handleDownloadLibraryMovie(libraryActionMovie)} className="w-full h-12 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 text-white font-black uppercase text-xs tracking-wider flex items-center justify-center gap-2"><Download className="w-4 h-4" /> Download</button>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
+
+      {/* Solo Player modal */}
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {soloPlayerMovie && (
+            <div className="fixed inset-0 w-screen h-screen bg-black z-[100000] flex flex-col">
+              <div className="flex items-center justify-between gap-3 px-4 py-3 bg-black/80 border-b border-white/10">
+                <div className="min-w-0">
+                  <p className="text-[9px] font-black uppercase tracking-widest text-cyan-400">StreamAura Player</p>
+                  <h3 className="text-sm font-bold text-white truncate">{soloPlayerMovie.title}</h3>
+                </div>
+                <button onClick={() => setSoloPlayerMovie(null)} className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center border border-white/10"><X className="w-5 h-5" /></button>
+              </div>
+              <div className="flex-1 bg-black flex items-center justify-center">
+                <video src={soloPlayerMovie.video_url || soloPlayerMovie.movie_file} controls autoPlay className="w-full h-full max-h-full" poster={soloPlayerMovie.poster_url || soloPlayerMovie.thumbnail || ''} />
               </div>
             </div>
           )}

@@ -60,6 +60,7 @@ interface Tab {
   icon: React.ElementType;
   color: string;
   adminOnly?: boolean;
+  movieManagerOnly?: boolean;
 }
 
 const tabs: Tab[] = [
@@ -80,6 +81,7 @@ const tabs: Tab[] = [
   { id: 'privacy', label: 'Privacy', icon: Shield, color: 'emerald' },
   { id: 'contact', label: 'Contact', icon: HelpCircle, color: 'lime' },
   { id: 'vendor', label: 'Vendor Portal', icon: Store, color: 'amber' },
+  { id: 'movie-manager', label: 'Movie Manager', icon: Film, color: 'cyan', movieManagerOnly: true },
   { id: 'admin', label: 'Admin Dashboard', icon: Shield, color: 'red', adminOnly: true }
 ];
 
@@ -328,6 +330,7 @@ const Layout: React.FC<LayoutProps> = ({
         <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto custom-scrollbar">
           {tabs.map((tab) => {
             if (tab.adminOnly && !isAdmin) return null;
+            if (tab.movieManagerOnly && !isAdmin && !user?.isMovieManager) return null;
             if (tab.id === 'vendor' && !isAdmin && !user?.isVendor) return null;
             
             const Icon = tab.icon;
@@ -583,8 +586,8 @@ const Layout: React.FC<LayoutProps> = ({
       </AnimatePresence>
 
       {/* Mobile Bottom Nav (Liquid Glass) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[1000] px-4 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1 pointer-events-none">
-        <div className="pointer-events-auto mx-auto max-w-[340px] rounded-[24px] border border-white/20 dark:border-white/10 bg-white/35 dark:bg-black/25 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_8px_32px_rgba(0,0,0,0.18)] px-1.5 py-1.5">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[1000] px-4 pb-[max(env(safe-area-inset-bottom),0.9rem)] pt-1 pointer-events-none">
+        <div className="pointer-events-auto mx-auto max-w-[360px] rounded-[26px] border border-white/20 dark:border-white/10 bg-white/35 dark:bg-black/25 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_8px_32px_rgba(0,0,0,0.18)] px-2 py-2">
           <div className="flex items-center justify-around gap-0.5">
             {[
               { id: 'home' as ViewType, label: 'Home', icon: Home, color: 'indigo' },
@@ -618,8 +621,8 @@ const Layout: React.FC<LayoutProps> = ({
                       transition={{ type: 'spring', stiffness: 380, damping: 30 }}
                     />
                   )}
-                  <Icon className={`relative z-10 w-[18px] h-[18px] ${isActive ? 'scale-110' : ''} transition-transform duration-300`} />
-                  <span className={`relative z-10 text-[9px] font-semibold tracking-wide ${isActive ? 'opacity-100' : 'opacity-80'}`}>{item.label}</span>
+                  <Icon className={`relative z-10 w-5 h-5 ${isActive ? 'scale-110' : ''} transition-transform duration-300`} />
+                  <span className={`relative z-10 text-[10px] font-semibold tracking-wide ${isActive ? 'opacity-100' : 'opacity-80'}`}>{item.label}</span>
                 </button>
               );
             })}

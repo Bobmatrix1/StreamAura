@@ -6,6 +6,7 @@ import Home from '@/sections/Home';
 import VideoDownloader from '@/sections/VideoDownloader';
 import MusicDownloader from '@/sections/MusicDownloader';
 import MovieDownloader from '@/sections/MovieDownloader';
+import MovieManager from '@/sections/MovieManager';
 import CinemaRoom from '@/sections/CinemaRoom';
 import Games from '@/sections/Games';
 import Wallet from '@/sections/Wallet';
@@ -58,7 +59,7 @@ export const AppContent: React.FC = () => {
   const [activeView, setActiveView] = useState<ViewType>(() => {
     if (typeof window !== 'undefined') {
       const saved = sessionStorage.getItem('aura_active_view') as ViewType;
-      const allowedTabs = ['home', 'video', 'music', 'movie', 'cinema', 'snacks', 'games', 'wallet', 'bulk', 'admin', 'notifications', 'history', 'referral', 'profile', 'about', 'privacy', 'terms', 'cookies', 'contact', 'vendor'];
+      const allowedTabs = ['home', 'video', 'music', 'movie', 'cinema', 'snacks', 'games', 'wallet', 'bulk', 'admin', 'notifications', 'history', 'referral', 'profile', 'about', 'privacy', 'terms', 'cookies', 'contact', 'vendor', 'movie-manager'];
       if (saved && allowedTabs.includes(saved)) return saved;
     }
     return 'home';
@@ -96,7 +97,7 @@ export const AppContent: React.FC = () => {
 
     const params = new URLSearchParams(window.location.search);
     const tab = params.get('tab') as ViewType;
-    const allowedTabs = ['home', 'video', 'music', 'movie', 'cinema', 'snacks', 'games', 'wallet', 'bulk', 'admin', 'notifications', 'history', 'referral', 'profile', 'about', 'privacy', 'terms', 'cookies', 'contact', 'vendor'];
+    const allowedTabs = ['home', 'video', 'music', 'movie', 'cinema', 'snacks', 'games', 'wallet', 'bulk', 'admin', 'notifications', 'history', 'referral', 'profile', 'about', 'privacy', 'terms', 'cookies', 'contact', 'vendor', 'movie-manager'];
     
     // Explicit Auth tab deep-link
     const authTab = params.get('tab');
@@ -538,6 +539,7 @@ export const AppContent: React.FC = () => {
             { id: 'contact', node: <ContactUs />, keep: true },
             { id: 'admin', node: isAdmin ? <AdminDashboard /> : <VideoDownloader />, keep: false },
             { id: 'vendor', node: (isAdmin || user?.isVendor) ? <VendorDashboard /> : <Home onNavigate={handleTabChange} />, keep: false },
+            { id: 'movie-manager', node: (isAdmin || user?.isMovieManager) ? <MovieManager onNavigate={handleTabChange} /> : <Home onNavigate={handleTabChange} />, keep: true },
           ];
           return views.map((v) => {
             const isActive = activeView === v.id;

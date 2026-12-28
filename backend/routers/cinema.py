@@ -43,6 +43,19 @@ def check_is_admin(user: dict) -> bool:
         print(f"Error checking admin status: {e}")
     return False
 
+def check_is_movie_manager(user: dict) -> bool:
+    if check_is_admin(user):
+        return True
+    try:
+        db = get_db()
+        user_doc = db.collection("users").document(user["uid"]).get()
+        if user_doc.exists:
+            data = user_doc.to_dict() or {}
+            return bool(data.get("isMovieManager") or data.get("movieManager") or data.get("role") == "movie_manager")
+    except Exception as e:
+        print(f"Error checking movie manager status: {e}")
+    return False
+
 def is_r2_url(url: str) -> bool:
     if not url or not isinstance(url, str):
         return False
@@ -1759,3 +1772,102 @@ async def delete_product(product_id: str, user: dict = Depends(get_current_user)
         "deleted_assets": deleted_assets
     }
 
+
+
+# ==========================================
+# MOVIE LIBRARY (Manager/Admin managed, public read)
+# ==========================================
+
+class MovieLibraryItemRequest(BaseModel):
+    title: str
+    description: Optional[str] = ""
+    poster_url: Optional[str] = ""
+    video_url: str
+    year: Optional[str] = ""
+    genre: Optional[str] = ""
+    duration: Optional[str] = ""
+    rating: Optional[str] = ""
+    content_type: Optional[str] = "movie"
+
+@router.get("/movie-library")
+async def list_movie_library():
+    """Public list of manager-uploaded movies for the movie page."""
+    try:
+        db = get_db()
+        docs = db.collection("movie_library").order_by("created_at", direction=firestore.Query.DESCENDING).limit(200).stream()
+        items = []
+        for doc in docs:
+            d = doc.to_dict() or {}
+            items.append({
+                "id": doc.id,
+                "title": d.get("title") or "Untitled",
+                "description": d.get("description") or "",
+                "poster_url": d.get("poster_url") or d.get("thumbnail") or "",
+                "thumbnail": d.get("poster_url") or d.get("thumbnail") or "",
+                "video_url": d.get("video_url") or "",
+                "year": d.get("year") or "",
+                "genre": d.get("genre") or "",
+                "duration": d.get("duration") or "",
+                "rating": d.get("rating") or "0.0",
+                "content_type": d.get("content_type") or "movie",
+                "mediaType": "series" if (d.get("content_type") == "series") else "movie",
+                "source": "aura_library",
+                "created_at": d.get("created_at"),
+            })
+        return {"success": True, "items": items}
+    except Exception as e:
+        print(f"Movie library list error: {e}")
+        return {"success": True, "items": []}
+
+@router.post("/movie-library")
+async def add_movie_library_item(payload: MovieLibraryItemRequest, user: dict = Depends(get_current_user)):
+    if not check_is_movie_manager(user):
+        raise HTTPException(status_code=403, detail="Movie manager access required")
+    if not payload.title.strip() or not payload.video_url.strip():
+        raise HTTPException(status_code=400, detail="Title and video_url are required")
+    db = get_db()
+    doc = {
+        "title": payload.title.strip(),
+        "description": (payload.description or "").strip(),
+        "poster_url": (payload.poster_url or "").strip(),
+        "video_url": (payload.video_url or "").strip(),
+        "year": (payload.year or "").strip(),
+        "genre": (payload.genre or "").strip(),
+        "duration": (payload.duration or "").strip(),
+        "rating": (payload.rating or "").strip() or "0.0",
+        "content_type": (payload.content_type or "movie").strip(),
+        "created_at": firestore.SERVER_TIMESTAMP,
+        "created_by": user.get("uid"),
+    }
+    ref = db.collection("movie_library").document()
+    ref.set(doc)
+    return {"success": True, "id": ref.id}
+
+@router.delete("/movie-library/{item_id}")
+async def delete_movie_library_item(item_id: str, user: dict = Depends(get_current_user)):
+    if not check_is_movie_manager(user):
+        raise HTTPException(status_code=403, detail="Movie manager access required")
+    db = get_db()
+    ref = db.collection("movie_library").document(item_id)
+    doc = ref.get()
+    if not doc.exists:
+        raise HTTPException(status_code=404, detail="Movie not found")
+    data = doc.to_dict() or {}
+
+    # Best-effort delete associated R2 objects
+    try:
+        for url in [data.get("video_url"), data.get("poster_url")]:
+            if url and is_r2_url(url):
+                key = extract_r2_key(url)
+                if key:
+                    if settings.R2_BUCKET_MOVIES and key.startswith(f"{settings.R2_BUCKET_MOVIES}/"):
+                        key = key[len(settings.R2_BUCKET_MOVIES) + 1:]
+                    if settings.R2_BUCKET_ASSETS and key.startswith(f"{settings.R2_BUCKET_ASSETS}/"):
+                        key = key[len(settings.R2_BUCKET_ASSETS) + 1:]
+                    delete_object(settings.R2_BUCKET_MOVIES, key)
+                    delete_object(settings.R2_BUCKET_ASSETS, key)
+    except Exception as e:
+        print(f"Movie library R2 delete warning: {e}")
+
+    ref.delete()
+    return {"success": True}
