@@ -343,6 +343,20 @@ const MovieDownloader: React.FC = () => {
     })();
   }, []);
 
+  const findAuraLibraryMatch = (movie: any) => {
+    if (!movie) return null;
+    const t = String(movie.title || movie.name || '').trim().toLowerCase();
+    const y = String(movie.year || '').trim();
+    const id = String(movie.id || '');
+    return auraLibraryMovies.find((a: any) => {
+      if (id && String(a.tmdb_id || '') === id) return true;
+      const at = String(a.title || '').trim().toLowerCase();
+      const ay = String(a.year || '').trim();
+      if (!t || !at) return false;
+      return at === t && (!y || !ay || y === ay);
+    }) || null;
+  };
+
   const handleWatchSolo = (movie: any) => {
     setLibraryActionMovie(null);
     setSoloPlayerMovie(movie);
@@ -1647,44 +1661,6 @@ const MovieDownloader: React.FC = () => {
         </div>
       )}
 
-      {/* Aura Library (Manager uploads) */}
-      {auraLibraryMovies.length > 0 && activeTab === 'search' && !activeSection && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400"><Film className="w-4 h-4" /></div>
-              <div>
-                <h3 className="text-base sm:text-lg font-black uppercase tracking-tight text-white">Aura Library</h3>
-                <p className="text-[11px] text-white/45">Uploaded by StreamAura team • watch solo, host a public room, or download</p>
-              </div>
-            </div>
-            <span className="text-[10px] font-bold text-white/40 uppercase">{auraLibraryMovies.length} titles</span>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4">
-            {auraLibraryMovies.map((movie: any, idx: number) => (
-              <div key={`aura-lib-${movie.id || idx}`} onClick={() => setLibraryActionMovie(movie)} style={{ contentVisibility: 'auto', containIntrinsicSize: '220px 330px' }} className="group cursor-pointer overflow-hidden rounded-2xl border border-cyan-500/20 hover:border-cyan-500/50 bg-[#080d1a] hover:bg-[#0c1428] shadow-sm transition-[border-color,background-color] duration-200 flex flex-col h-full select-none">
-                <div className="aspect-[2/3] relative overflow-hidden bg-[#0a0f20]">
-                  {movie.poster_url || movie.thumbnail ? (
-                    <img src={movie.poster_url || movie.thumbnail} alt={movie.title} loading="lazy" decoding="async" className="w-full h-full object-cover md:group-hover:scale-105 md:transition-transform md:duration-300" />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center bg-gradient-to-b from-[#0f172a] to-[#080d1a]"><Film className="w-8 h-8 text-cyan-400/30" /></div>
-                  )}
-                  <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 via-black/30 to-transparent pointer-events-none" />
-                  <div className="absolute top-2 left-2"><span className="px-2 py-0.5 rounded-md bg-cyan-600 text-[8px] font-black text-white uppercase tracking-wider shadow-md">AURA LIBRARY</span></div>
-                </div>
-                <div className="p-2 sm:p-2.5 flex-1 flex flex-col justify-between bg-gradient-to-b from-[#080d1a] to-[#0c1322]">
-                  <h4 className="font-bold text-[11px] sm:text-xs uppercase truncate text-white group-hover:text-cyan-400 transition-colors">{movie.title}</h4>
-                  <div className="flex items-center justify-between gap-2 mt-1 text-[10px] text-white/50 font-bold">
-                    {movie.year ? <span className="uppercase">{movie.year}</span> : <span />}
-                    <span className="text-cyan-400 font-mono text-[9px]">WATCH</span>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* 2. Header Banner & Mode Switches (StreamAura Cinema Card) */}
       <div className="space-y-4">
         <div className="flex flex-col md:flex-row items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl bg-gradient-to-r from-[#0b1021] via-[#0d1630] to-[#120e29] border border-white/10 shadow-2xl relative overflow-hidden">
@@ -2026,14 +2002,33 @@ const MovieDownloader: React.FC = () => {
                               </>
                             )}
                           </button>
-                          {(user?.isAdmin || user?.isMovieManager) && (
-                            <button
-                              onClick={() => handleOpenUploadMovie(selectedMovie)}
-                              className="px-3.5 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-black border border-emerald-500/30 flex items-center gap-1.5 uppercase transition-all active:scale-95 cursor-pointer"
-                            >
-                              <Upload className="w-3 h-3" /> Upload to Aura Library
-                            </button>
-                          )}
+                          {(() => {
+                            const libMatch = findAuraLibraryMatch(selectedMovie);
+                            if (!libMatch) return (user?.isAdmin || user?.isMovieManager) ? (
+                              <button
+                                onClick={() => handleOpenUploadMovie(selectedMovie)}
+                                className="px-3.5 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-black border border-emerald-500/30 flex items-center gap-1.5 uppercase transition-all active:scale-95 cursor-pointer"
+                              >
+                                <Upload className="w-3 h-3" /> Upload to Aura Library
+                              </button>
+                            ) : null;
+                            return (
+                              <>
+                                <button onClick={() => handleWatchSolo(libMatch)} className="px-3.5 py-1 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-black border border-cyan-500/30 flex items-center gap-1.5 uppercase transition-all active:scale-95 cursor-pointer">
+                                  <Play className="w-3 h-3 fill-current" /> Watch Now
+                                </button>
+                                <button onClick={() => handleWatchInPublicRoom(libMatch)} disabled={creatingRoom} className="px-3.5 py-1 rounded-full bg-purple-600 hover:bg-purple-500 disabled:opacity-60 text-white text-xs font-black border border-purple-500/30 flex items-center gap-1.5 uppercase transition-all active:scale-95 cursor-pointer">
+                                  {creatingRoom ? <Loader2 className="w-3 h-3 animate-spin" /> : <Users className="w-3 h-3" />} Watch with Friends
+                                </button>
+                                <button onClick={() => handleDownloadLibraryMovie(libMatch)} className="px-3.5 py-1 rounded-full bg-white/10 hover:bg-white/15 text-white text-xs font-black border border-white/20 flex items-center gap-1.5 uppercase transition-all active:scale-95 cursor-pointer">
+                                  <Download className="w-3 h-3" /> Download
+                                </button>
+                                {(user?.isAdmin || user?.isMovieManager) && (
+                                  <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-black border border-emerald-500/30 uppercase">Uploaded</span>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
 
                         {/* Genre Chips */}

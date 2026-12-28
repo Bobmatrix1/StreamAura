@@ -7,6 +7,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { uploadFile, getAllPreOrders, updatePreOrderStatus } from '@/lib/firebase';
 import { API_BASE_URL } from '@/api/mediaApi';
 import { CinemaContentManager } from './CinemaContentManager';
+import MovieDownloader from './MovieDownloader';
 import type { ViewType } from '@/types';
 
 interface Props { onNavigate: (view: ViewType) => void; }
@@ -26,7 +27,7 @@ interface LibraryItem {
 export default function MovieManager({ onNavigate: _onNavigate }: Props) {
   const { user } = useAuth();
   const { showSuccess, showError } = useToast();
-  const [tab, setTab] = useState<'library' | 'content' | 'preorders'>('library');
+  const [tab, setTab] = useState<'library' | 'content' | 'preorders' | 'browse'>('browse');
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [preorders, setPreorders] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -136,6 +137,7 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
           <p className="text-xs text-slate-500 dark:text-white/50 font-medium mt-1">Upload/manage movies, carousel flyers, and cinema content.</p>
         </div>
         <div className="flex gap-2 flex-wrap">
+          <Button variant={tab === 'browse' ? 'default' : 'outline'} onClick={() => setTab('browse')} className="rounded-xl text-xs font-bold uppercase">Browse & Upload</Button>
           <Button variant={tab === 'library' ? 'default' : 'outline'} onClick={() => setTab('library')} className="rounded-xl text-xs font-bold uppercase">Movie Library</Button>
           <Button variant={tab === 'preorders' ? 'default' : 'outline'} onClick={() => setTab('preorders')} className="rounded-xl text-xs font-bold uppercase">Pre-Orders</Button>
           <Button variant={tab === 'content' ? 'default' : 'outline'} onClick={() => setTab('content')} className="rounded-xl text-xs font-bold uppercase">Carousel & Content</Button>
@@ -144,6 +146,13 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
 
       {tab === 'content' ? (
         <CinemaContentManager />
+      ) : tab === 'browse' ? (
+        <div className="space-y-3">
+          <div className="p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-200 text-xs font-medium">
+            Browse movies like the normal Movies page. Open a movie and use <span className="font-black">Upload to Aura Library</span> (metadata is prefilled, just add the video file).
+          </div>
+          <MovieDownloader />
+        </div>
       ) : tab === 'preorders' ? (
         <Card className="p-5 bg-[#0b1021] border-white/10 space-y-4">
           <div className="flex items-center justify-between">
