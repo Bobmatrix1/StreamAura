@@ -143,6 +143,16 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 async def health_check():
     return {"status": "ok", "time": time.time()}
 
+@app.get("/api/debug/tikwm")
+async def debug_tikwm(url: str = "https://www.tiktok.com/@tiktok/video/7460937381265411370"):
+    t0 = time.time()
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            resp = await client.post("https://www.tikwm.com/api/", data={"url": url, "hd": 1})
+            return {"status": resp.status_code, "time": round(time.time() - t0, 2), "body": resp.text[:400]}
+    except Exception as e:
+        return {"error": str(e), "time": round(time.time() - t0, 2)}
+
 DOWNLOAD_DIR = os.path.join(tempfile.gettempdir(), "streamaura_downloads")
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
