@@ -41,6 +41,7 @@ import { initializePaystackPayment, verifyPaymentOnBackend } from '../api/paymen
 import { CinemaLiveRoom } from './CinemaLiveRoom';
 import { setCinemaActive } from '@/lib/appLifecycle';
 import { AuraCoinIcon } from '../components/AuraCoinIcon';
+import type { ViewType } from '../types';
 
 interface CinemaSlide {
   id: string;
@@ -53,7 +54,7 @@ interface CinemaSlide {
  * CinemaRoom Section
  * Enhanced Immersive cinema experience and advanced room creation.
  */
-const CinemaRoom: React.FC = () => {
+const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNavigate }) => {
   const { requireAuth, isAdmin } = useAuth();
   const { showSuccess, showInfo, showError } = useToast();
 
@@ -2480,7 +2481,7 @@ const CinemaRoom: React.FC = () => {
         document.body
       )}
 
-      <CinemaStoreModal isOpen={isStoreOpen} onClose={() => setIsStoreOpen(false)} />
+      <CinemaStoreModal isOpen={isStoreOpen} onClose={() => setIsStoreOpen(false)} onNavigate={onNavigate} />
 
       {/* Custom Delete Confirmation Modal */}
       {roomToDelete && createPortal(

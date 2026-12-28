@@ -523,8 +523,8 @@ export const AppContent: React.FC = () => {
             { id: 'video', node: <VideoDownloader />, keep: true },
             { id: 'music', node: <MusicDownloader />, keep: true },
             { id: 'movie', node: <MovieDownloader />, keep: true },
-            { id: 'cinema', node: <CinemaRoom />, keep: false },
-            { id: 'snacks', node: <CinemaRoom />, keep: false },
+            { id: 'cinema', node: <CinemaRoom onNavigate={handleTabChange} />, keep: false },
+            { id: 'snacks', node: <CinemaRoom onNavigate={handleTabChange} />, keep: false },
             { id: 'games', node: <Games />, keep: true },
             { id: 'wallet', node: <Wallet />, keep: true },
             { id: 'bulk', node: <BulkDownloader />, keep: true },
@@ -564,7 +564,8 @@ export const AppContent: React.FC = () => {
           if (activeView === 'snacks') {
             handleBack();
           }
-        }} 
+        }}
+        onNavigate={handleTabChange}
       />
       <InstallPWA />
       <CookieBanner onNavigate={handleTabChange} />

@@ -298,7 +298,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       
       {/* Auth Modal Overlay */}
       {authModal.isOpen && (
-        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <div className="relative w-full max-w-md">
             <div className="glass-card border-white/10 overflow-hidden shadow-2xl min-h-[300px] flex flex-col justify-center">
               <React.Suspense fallback={
