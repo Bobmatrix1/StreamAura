@@ -579,9 +579,9 @@ const Layout: React.FC<LayoutProps> = ({
       </AnimatePresence>
 
       {/* Mobile Bottom Nav (Liquid Glass) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[1000] px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-2 pointer-events-none">
-        <div className="pointer-events-auto mx-auto max-w-md rounded-[28px] border border-white/20 dark:border-white/10 bg-white/35 dark:bg-black/25 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_8px_32px_rgba(0,0,0,0.18)] px-2 py-2">
-          <div className="flex items-center justify-around gap-1">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[1000] px-4 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1 pointer-events-none">
+        <div className="pointer-events-auto mx-auto max-w-[340px] rounded-[24px] border border-white/20 dark:border-white/10 bg-white/35 dark:bg-black/25 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_8px_32px_rgba(0,0,0,0.18)] px-1.5 py-1.5">
+          <div className="flex items-center justify-around gap-0.5">
             {[
               { id: 'home' as ViewType, label: 'Home', icon: Home },
               { id: 'music' as ViewType, label: 'Music', icon: Music },
@@ -595,19 +595,19 @@ const Layout: React.FC<LayoutProps> = ({
                 <button
                   key={item.id}
                   onClick={() => { onTabChange(item.id); setIsMobileMenuOpen(false); }}
-                  className={`relative flex flex-col items-center justify-center gap-1 min-w-[64px] px-3 py-2 rounded-2xl transition-all duration-300 ${
+                  className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] px-2 py-1.5 rounded-xl transition-all duration-300 ${
                     isActive ? 'text-primary' : 'text-slate-600 dark:text-white/70 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {isActive && (
                     <motion.div
                       layoutId="mobile-nav-active"
-                      className="absolute inset-0 rounded-2xl bg-white/55 dark:bg-white/10 border border-white/40 dark:border-white/10 shadow-sm"
+                      className="absolute inset-0 rounded-xl bg-white/55 dark:bg-white/10 border border-white/40 dark:border-white/10 shadow-sm"
                       transition={{ type: 'spring', stiffness: 380, damping: 30 }}
                     />
                   )}
-                  <Icon className={`relative z-10 w-5 h-5 ${isActive ? 'scale-110' : ''} transition-transform duration-300`} />
-                  <span className={`relative z-10 text-[10px] font-bold tracking-wide ${isActive ? 'opacity-100' : 'opacity-80'}`}>{item.label}</span>
+                  <Icon className={`relative z-10 w-[18px] h-[18px] ${isActive ? 'scale-110' : ''} transition-transform duration-300`} />
+                  <span className={`relative z-10 text-[9px] font-semibold tracking-wide ${isActive ? 'opacity-100' : 'opacity-80'}`}>{item.label}</span>
                 </button>
               );
             })}
