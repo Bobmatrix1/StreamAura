@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Film, Upload, Trash2, Plus, Loader2, LayoutDashboard } from 'lucide-react';
+import { Film, Upload, Trash2, Plus, Loader2, LayoutDashboard, ClipboardList, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
-import { uploadFile } from '@/lib/firebase';
+import { uploadFile, getAllPreOrders, updatePreOrderStatus } from '@/lib/firebase';
 import { API_BASE_URL } from '@/api/mediaApi';
 import { CinemaContentManager } from './CinemaContentManager';
 import type { ViewType } from '@/types';
@@ -26,8 +26,9 @@ interface LibraryItem {
 export default function MovieManager({ onNavigate: _onNavigate }: Props) {
   const { user } = useAuth();
   const { showSuccess, showError } = useToast();
-  const [tab, setTab] = useState<'library' | 'content'>('library');
+  const [tab, setTab] = useState<'library' | 'content' | 'preorders'>('library');
   const [items, setItems] = useState<LibraryItem[]>([]);
+  const [preorders, setPreorders] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -59,7 +60,19 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
     }
   };
 
-  useEffect(() => { loadItems(); }, []);
+  const loadPreorders = async () => {
+    try {
+      setLoading(true);
+      const data = await getAllPreOrders();
+      setPreorders(data || []);
+    } catch {
+      showError('Failed to load pre-orders');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { if (tab === 'library') loadItems(); if (tab === 'preorders') loadPreorders(); }, [tab]);
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,6 +114,16 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
     }
   };
 
+  const markFulfilled = async (id: string) => {
+    try {
+      await updatePreOrderStatus(id, 'watched');
+      setPreorders(prev => prev.map(p => p.id === id ? { ...p, status: 'watched' } : p));
+      showSuccess('Pre-order marked fulfilled');
+    } catch (e: any) {
+      showError(e.message || 'Failed to update');
+    }
+  };
+
   if (!user?.isAdmin && !user?.isMovieManager) {
     return <div className="text-white/60">Access denied.</div>;
   }
@@ -112,14 +135,45 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
           <h1 className="text-2xl font-black text-slate-900 dark:text-white uppercase tracking-tight flex items-center gap-2"><Film className="w-6 h-6 text-cyan-400" /> Movie Manager</h1>
           <p className="text-xs text-slate-500 dark:text-white/50 font-medium mt-1">Upload/manage movies, carousel flyers, and cinema content.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           <Button variant={tab === 'library' ? 'default' : 'outline'} onClick={() => setTab('library')} className="rounded-xl text-xs font-bold uppercase">Movie Library</Button>
+          <Button variant={tab === 'preorders' ? 'default' : 'outline'} onClick={() => setTab('preorders')} className="rounded-xl text-xs font-bold uppercase">Pre-Orders</Button>
           <Button variant={tab === 'content' ? 'default' : 'outline'} onClick={() => setTab('content')} className="rounded-xl text-xs font-bold uppercase">Carousel & Content</Button>
         </div>
       </div>
 
       {tab === 'content' ? (
         <CinemaContentManager />
+      ) : tab === 'preorders' ? (
+        <Card className="p-5 bg-[#0b1021] border-white/10 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-black uppercase tracking-wider text-white flex items-center gap-2"><ClipboardList className="w-4 h-4 text-cyan-400" /> Pre-Ordered Movies</h2>
+            <span className="text-[10px] text-white/40 font-bold uppercase">{preorders.length} items</span>
+          </div>
+          {loading ? <div className="text-white/50 text-sm">Loading...</div> : preorders.length === 0 ? (
+            <div className="text-white/40 text-sm py-8 text-center border border-dashed border-white/10 rounded-xl">No pre-orders yet.</div>
+          ) : (
+            <div className="space-y-3">
+              {preorders.map((p: any) => (
+                <div key={p.id} className="flex gap-3 p-3 rounded-xl bg-white/5 border border-white/10 items-center">
+                  <div className="w-12 h-16 rounded-lg bg-black/30 overflow-hidden shrink-0">
+                    {p.thumbnail ? <img src={p.thumbnail} alt={p.title} className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center"><Film className="w-4 h-4 text-white/20" /></div>}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-bold text-white truncate">{p.title || p.movieTitle || 'Untitled'}</p>
+                    <p className="text-[10px] text-white/40 uppercase">{p.year || ''} {p.userName ? `• Requested by ${p.userName}` : ''}</p>
+                    <p className="text-[10px] text-white/30">Status: {p.status || 'pending'}</p>
+                  </div>
+                  {p.status !== 'watched' && (
+                    <Button onClick={() => markFulfilled(p.id)} className="rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white">
+                      <Check className="w-3.5 h-3.5 mr-1" /> Mark Fulfilled
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
       ) : (
         <div className="grid lg:grid-cols-2 gap-6">
           <Card className="p-5 bg-[#0b1021] border-white/10 space-y-4">

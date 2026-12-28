@@ -40,13 +40,15 @@ import {
   Wrench,
   RefreshCw,
   Layers,
+  Clapperboard,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { 
   getAllUsers,
   adminCreditUserWallet, 
-  toggleAdminStatus, 
+  toggleAdminStatus,
+  toggleMovieManagerStatus, 
   toggleVendorStatus,
   deleteUserAccount,
   getGlobalHistory,
@@ -592,6 +594,25 @@ const AdminDashboard: React.FC = () => {
         try {
           await toggleVendorStatus(uid, !isVendor);
           showSuccess(`${name}'s vendor status updated.`);
+          loadUsers();
+          closeConfirmModal();
+        } catch (err: any) {
+          showError(err.message);
+        }
+      }
+    });
+  };
+
+  const handleToggleMovieManagerAction = (uid: string, name: string, isMovieManager: boolean) => {
+    setConfirmModal({
+      isOpen: true,
+      title: isMovieManager ? "Remove Movie Manager" : "Make Movie Manager",
+      message: `Are you sure you want to ${isMovieManager ? 'remove' : 'grant'} movie manager access for ${name}?`,
+      type: 'warning',
+      onConfirm: async () => {
+        try {
+          await toggleMovieManagerStatus(uid, !isMovieManager);
+          showSuccess(`${name}'s movie manager role updated.`);
           loadUsers();
           closeConfirmModal();
         } catch (err: any) {
@@ -1752,6 +1773,21 @@ const AdminDashboard: React.FC = () => {
                   >
                     <Store className="w-3.5 h-3.5" />
                     <span>{(selectedUserProfile as any).isVendor ? 'Revoke Vendor' : 'Make Vendor'}</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      handleToggleMovieManagerAction(selectedUserProfile.uid, selectedUserProfile.displayName || 'User', !!(selectedUserProfile as any).isMovieManager);
+                      setSelectedUserProfile(prev => prev ? ({ ...prev, isMovieManager: !(prev as any).isMovieManager } as any) : null);
+                    }}
+                    className={`px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all border cursor-pointer active:scale-95 flex items-center gap-1.5 ${
+                      (selectedUserProfile as any).isMovieManager 
+                        ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/30' 
+                        : 'bg-white/5 border-white/10 text-white/70 hover:bg-white/10'
+                    }`}
+                  >
+                    <Clapperboard className="w-3.5 h-3.5" />
+                    <span>{(selectedUserProfile as any).isMovieManager ? 'Remove Movie Manager' : 'Make Movie Manager'}</span>
                   </button>
                 </div>
 
@@ -3303,6 +3339,18 @@ const AdminDashboard: React.FC = () => {
                           title={(user as any).isVendor ? "Revoke Vendor Status" : "Grant Vendor Status"}
                         >
                           <Store className="w-3.5 h-3.5" />
+                        </button>
+
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleToggleMovieManagerAction(user.uid, user.displayName || 'User', !!(user as any).isMovieManager); }}
+                          className={`p-2 rounded-xl border transition-all active:scale-95 flex items-center gap-1 ${
+                            (user as any).isMovieManager 
+                              ? 'bg-cyan-500/20 text-cyan-400 border-cyan-500/30 hover:bg-cyan-500/40' 
+                              : 'bg-white/5 text-white/60 border-white/10 hover:bg-white/10'
+                          }`}
+                          title={(user as any).isMovieManager ? "Remove Movie Manager" : "Make Movie Manager"}
+                        >
+                          <Clapperboard className="w-3.5 h-3.5" />
                         </button>
 
                         <button

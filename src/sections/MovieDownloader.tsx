@@ -32,10 +32,12 @@ import {
   Loader2,
   ArrowUpRight,
   Users,
-  Clock
+  Clock,
+  Upload,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import { uploadFile } from '@/lib/firebase';
 import * as mediaApi from '../api/mediaApi';
 import { 
   logSearch, 
@@ -272,6 +274,62 @@ const MovieDownloader: React.FC = () => {
   const [libraryActionMovie, setLibraryActionMovie] = useState<any | null>(null);
   const [soloPlayerMovie, setSoloPlayerMovie] = useState<any | null>(null);
   const [creatingRoom, setCreatingRoom] = useState(false);
+  const [uploadMovieTarget, setUploadMovieTarget] = useState<any | null>(null);
+  const [uploadMovieFile, setUploadMovieFile] = useState<File | null>(null);
+  const [uploadingMovie, setUploadingMovie] = useState(false);
+  const [uploadMovieProgress, setUploadMovieProgress] = useState(0);
+
+  const handleOpenUploadMovie = (movie: any) => {
+    setUploadMovieTarget(movie);
+    setUploadMovieFile(null);
+    setUploadMovieProgress(0);
+  };
+
+  const handleUploadMovieFromDetails = async () => {
+    if (!uploadMovieTarget) return;
+    if (!uploadMovieFile) return showError('Please select a movie video file');
+    requireAuth(async () => {
+      try {
+        setUploadingMovie(true);
+        setUploadMovieProgress(1);
+        const videoUrl = await uploadFile(uploadMovieFile, 'movies/files', 'movies', (p) => setUploadMovieProgress(Math.round(p)));
+        const { auth } = await import('../lib/firebase');
+        const token = await auth.currentUser?.getIdToken();
+        const meta = uploadMovieTarget;
+        const payload = {
+          title: meta.title || meta.name || 'Untitled',
+          description: meta.description || meta.tmdb?.overview || '',
+          poster_url: meta.thumbnail || meta.poster_url || '',
+          video_url: videoUrl,
+          year: String(meta.year || meta.release_date?.slice(0,4) || ''),
+          genre: Array.isArray(meta.genres) ? meta.genres.join(', ') : (meta.genre || ''),
+          rating: String(meta.rating || meta.tmdb?.vote_average || ''),
+          content_type: meta.mediaType === 'series' ? 'series' : 'movie',
+        };
+        const res = await fetch(`${mediaApi.API_BASE_URL}/api/cinema/movie-library`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error((data as any).detail || 'Upload failed');
+        showSuccess('Movie uploaded to Aura Library');
+        setUploadMovieTarget(null);
+        setUploadMovieFile(null);
+        setUploadMovieProgress(0);
+        // refresh aura library
+        try {
+          const r = await fetch(`${mediaApi.API_BASE_URL}/api/cinema/movie-library`);
+          const d = await r.json();
+          setAuraLibraryMovies(Array.isArray(d.items) ? d.items : []);
+        } catch {}
+      } catch (e: any) {
+        showError(e.message || 'Failed to upload movie');
+      } finally {
+        setUploadingMovie(false);
+      }
+    });
+  };
 
   useEffect(() => {
     (async () => {
@@ -1968,6 +2026,14 @@ const MovieDownloader: React.FC = () => {
                               </>
                             )}
                           </button>
+                          {(user?.isAdmin || user?.isMovieManager) && (
+                            <button
+                              onClick={() => handleOpenUploadMovie(selectedMovie)}
+                              className="px-3.5 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-black border border-emerald-500/30 flex items-center gap-1.5 uppercase transition-all active:scale-95 cursor-pointer"
+                            >
+                              <Upload className="w-3 h-3" /> Upload to Aura Library
+                            </button>
+                          )}
                         </div>
 
                         {/* Genre Chips */}
@@ -2887,6 +2953,47 @@ const MovieDownloader: React.FC = () => {
                   <button onClick={() => handleWatchSolo(libraryActionMovie)} className="w-full h-12 rounded-2xl bg-cyan-600 hover:bg-cyan-500 text-white font-black uppercase text-xs tracking-wider flex items-center justify-center gap-2"><Play className="w-4 h-4 fill-current" /> Watch Solo</button>
                   <button onClick={() => handleWatchInPublicRoom(libraryActionMovie)} disabled={creatingRoom} className="w-full h-12 rounded-2xl bg-purple-600 hover:bg-purple-500 disabled:opacity-60 text-white font-black uppercase text-xs tracking-wider flex items-center justify-center gap-2">{creatingRoom ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />} Watch in Public Room</button>
                   <button onClick={() => handleDownloadLibraryMovie(libraryActionMovie)} className="w-full h-12 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 text-white font-black uppercase text-xs tracking-wider flex items-center justify-center gap-2"><Download className="w-4 h-4" /> Download</button>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
+
+      {/* Upload TMDB movie to Aura Library (admin/manager) */}
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {uploadMovieTarget && (
+            <div className="fixed inset-0 w-screen h-screen bg-black/80 md:backdrop-blur-md flex items-center justify-center z-[100001] p-4" onClick={() => !uploadingMovie && setUploadMovieTarget(null)}>
+              <motion.div initial={{ opacity: 0, scale: 0.95, y: 16 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 16 }} onClick={(e) => e.stopPropagation()} className="w-full max-w-lg rounded-3xl overflow-hidden border border-white/10 bg-[#0b1021] shadow-2xl">
+                <div className="p-5 border-b border-white/10 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Upload to Aura Library</p>
+                    <h3 className="text-lg font-black text-white uppercase mt-1">{uploadMovieTarget.title}</h3>
+                    <p className="text-[11px] text-white/50 mt-1">Metadata is prefilled from the movie info. Just add the video file.</p>
+                  </div>
+                  <button onClick={() => !uploadingMovie && setUploadMovieTarget(null)} className="w-9 h-9 rounded-full bg-white/5 text-white flex items-center justify-center border border-white/10"><X className="w-4 h-4" /></button>
+                </div>
+                <div className="p-5 space-y-4">
+                  <div className="flex gap-3">
+                    <div className="w-20 h-28 rounded-xl bg-black/30 overflow-hidden shrink-0 border border-white/10">
+                      {(uploadMovieTarget.thumbnail || uploadMovieTarget.poster_url) ? <img src={uploadMovieTarget.thumbnail || uploadMovieTarget.poster_url} alt="" className="w-full h-full object-cover" /> : null}
+                    </div>
+                    <div className="text-xs text-white/70 space-y-1 min-w-0">
+                      <p><span className="text-white/40">Title:</span> {uploadMovieTarget.title}</p>
+                      <p><span className="text-white/40">Year:</span> {uploadMovieTarget.year || '—'}</p>
+                      <p><span className="text-white/40">Rating:</span> {uploadMovieTarget.rating || '—'}</p>
+                      <p className="line-clamp-3"><span className="text-white/40">Description:</span> {uploadMovieTarget.description || uploadMovieTarget.tmdb?.overview || '—'}</p>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-white/60 font-bold mb-2">Movie video file *</label>
+                    <input type="file" accept="video/*" onChange={(e) => setUploadMovieFile(e.target.files?.[0] || null)} className="block w-full text-xs text-white/70" />
+                  </div>
+                  <button onClick={handleUploadMovieFromDetails} disabled={uploadingMovie || !uploadMovieFile} className="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-black uppercase text-xs tracking-wider flex items-center justify-center gap-2">
+                    {uploadingMovie ? <><Loader2 className="w-4 h-4 animate-spin" /> Uploading {uploadMovieProgress}%</> : <><Upload className="w-4 h-4" /> Upload to Aura Library</>}
+                  </button>
                 </div>
               </motion.div>
             </div>

@@ -657,6 +657,7 @@ export const getUserData = async (uid: string, createIfMissing = false): Promise
 };
 
 export const toggleAdminStatus = async (uid: string, isAdmin: boolean): Promise<void> => { await updateDoc(doc(db, 'users', uid), { isAdmin }); };
+export const toggleMovieManagerStatus = async (uid: string, isMovieManager: boolean): Promise<void> => { await updateDoc(doc(db, 'users', uid), { isMovieManager }); };
 export const toggleVendorStatus = async (uid: string, isVendor: boolean): Promise<void> => { await updateDoc(doc(db, 'users', uid), { isVendor }); };
 export const deleteUserAccount = async (uid: string): Promise<void> => { await deleteDoc(doc(db, 'users', uid)); };
 
@@ -2246,6 +2247,17 @@ export const getPreOrders = async (): Promise<PreOrder[]> => {
     const snap = await getDocs(q);
     return snap.docs.map(d => ({ ...d.data(), id: d.id } as PreOrder));
   } catch (error) { return []; }
+};
+
+export const getAllPreOrders = async (): Promise<PreOrder[]> => {
+  try {
+    const q = query(collection(db, 'movie_preorders'), orderBy('createdAt', 'desc'));
+    const snapshot = await getDocs(q);
+    return snapshot.docs.map(d => ({ id: d.id, ...(d.data() as any) })) as PreOrder[];
+  } catch (e) {
+    console.error('getAllPreOrders error:', e);
+    return [];
+  }
 };
 
 export const getMyPreOrders = async (userId: string): Promise<PreOrder[]> => {
