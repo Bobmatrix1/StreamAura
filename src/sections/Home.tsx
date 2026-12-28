@@ -17,11 +17,18 @@ import {
   Layers,
   History,
   Users,
+  Popcorn,
+  Clock,
+  Star,
+  Truck,
+  ShieldCheck,
+  ShoppingBag,
+  Store,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import type { ViewType } from '../types';
+import type { ViewType, Product, Vendor } from '../types';
 import { collection, query, where, getDocs } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { db, getProducts, getVendors } from '../lib/firebase';
 import Footer from '../components/Footer';
 import FeaturedMovieDeck, { type FeaturedMovie } from '../components/FeaturedMovieDeck';
 
@@ -31,18 +38,74 @@ interface HomeProps {
 
 const ROTATING_WORDS = ['movies.', 'videos.', 'music.', 'memories.'];
 
+const CRAVE_CATEGORIES = [
+  { label: 'Popcorn & Combos', value: 'Popcorn & Cinema Combos', icon: '🍿' },
+  { label: 'Small Chops', value: 'Snacks & Small Chops', icon: '🥟' },
+  { label: 'Grills & Suya', value: 'Grills, BBQ & Suya', icon: '🍗' },
+  { label: 'Drinks & Mocktails', value: 'Chilled Drinks & Mocktails', icon: '🍹' },
+  { label: 'Bakery & Pastries', value: 'Pastries & Bakery', icon: '🥐' },
+  { label: 'Desserts', value: 'Desserts & Ice Cream', icon: '🍨' },
+];
+
+type StoreDeepLinkTarget = {
+  type: 'product' | 'vendor' | 'category' | 'search';
+  id?: string;
+  category?: string;
+  query?: string;
+};
+
+const CraveImage: React.FC<{ src: string; alt: string; className?: string; iconClassName?: string }> = ({ src, alt, className, iconClassName }) => {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => { setFailed(false); }, [src]);
+
+  if (!src || failed) {
+    return (
+      <div className={`flex items-center justify-center bg-amber-500/10 text-amber-500/60 ${className || ''}`}>
+        <Popcorn className={iconClassName || 'w-8 h-8'} />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className={className}
+    />
+  );
+};
+
 const Home: React.FC<HomeProps> = ({ onNavigate }) => {
   const { user, isAuthenticated, openAuthModal } = useAuth();
   const [partners, setPartners] = useState<any[]>([]);
   const [wordIndex, setWordIndex] = useState(0);
   const [quickUrl, setQuickUrl] = useState('');
   const [quickMode, setQuickMode] = useState<'video' | 'music'>('video');
+  const [storeProducts, setStoreProducts] = useState<Product[]>([]);
+  const [storeVendors, setStoreVendors] = useState<Vendor[]>([]);
+  const [storeLoading, setStoreLoading] = useState(true);
 
   useEffect(() => {
     const timer = setInterval(() => {
       setWordIndex(prev => (prev + 1) % ROTATING_WORDS.length);
     }, 2800);
     return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [prodsRes, vendorsRes] = await Promise.allSettled([getProducts(), getVendors()]);
+      if (cancelled) return;
+      if (prodsRes.status === 'fulfilled') setStoreProducts(prodsRes.value || []);
+      if (vendorsRes.status === 'fulfilled') setStoreVendors(vendorsRes.value || []);
+      setStoreLoading(false);
+    })();
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -122,6 +185,67 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
   };
 
   const firstName = user?.displayName ? user.displayName.split(' ')[0] : null;
+
+  // Open Crave Aura store (root, or a specific product / brand / category)
+  const handleOpenStore = (target?: StoreDeepLinkTarget) => {
+    if (target) {
+      const payload = {
+        ...target,
+        requestId: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      };
+      try {
+        sessionStorage.removeItem('aura_initial_vendor_store');
+        sessionStorage.setItem('aura_pending_store_target', JSON.stringify(payload));
+      } catch {}
+      onNavigate('snacks');
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('aura_open_store_target', { detail: payload }));
+      }, 120);
+      return;
+    }
+
+    try {
+      sessionStorage.removeItem('aura_initial_vendor_store');
+      sessionStorage.removeItem('aura_pending_store_target');
+    } catch {}
+    onNavigate('snacks');
+  };
+
+  // In-stock items with images, featured and best sellers first
+  const topStoreProducts = React.useMemo(() => {
+    const inStock = storeProducts.filter(p => {
+      const available = p.inStock ?? (p.available !== false && p.stockStatus !== 'out_of_stock');
+      return available && Boolean(p.image && String(p.image).trim()) && Number(p.price) > 0;
+    });
+    const scored = inStock.map((p, idx) => ({
+      p,
+      idx,
+      score: (p.isFeatured ? 4 : 0) + (p.isBestSeller ? 3 : 0) + (p.isNewArrival ? 1 : 0) + (p.slashPrice && p.slashPrice > p.price ? 1 : 0),
+    }));
+    scored.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const salesDiff = (b.p.salesCount || 0) - (a.p.salesCount || 0);
+      if (salesDiff !== 0) return salesDiff;
+      return a.idx - b.idx;
+    });
+    return scored.slice(0, 4).map(s => s.p);
+  }, [storeProducts]);
+
+  const topStoreVendors = React.useMemo(() => {
+    return storeVendors
+      .filter(v => Boolean(v.name && String(v.name).trim()))
+      .map(v => ({
+        vendor: v,
+        count: storeProducts.filter(p => p.vendorId === v.id).length,
+      }))
+      .sort((a, b) => {
+        const imgA = (a.vendor.logo || a.vendor.flyer) ? 1 : 0;
+        const imgB = (b.vendor.logo || b.vendor.flyer) ? 1 : 0;
+        if (imgB !== imgA) return imgB - imgA;
+        return b.count - a.count;
+      })
+      .slice(0, 4);
+  }, [storeVendors, storeProducts]);
 
   // Order matters: Movies FIRST, then Video Downloader
   const features: Array<{
@@ -240,10 +364,9 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
               transition={{ duration: 0.45 }}
               className="lg:col-span-7 space-y-6"
             >
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-cyan-500/[0.08] border border-cyan-500/20 text-cyan-500 dark:text-cyan-300 text-[11px] font-semibold">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-                <span>{isAuthenticated && firstName ? `Welcome back, ${firstName}` : 'All-in-one media & cinema hub'}</span>
-              </div>
+              <p className="text-xs sm:text-sm font-medium text-slate-500 dark:text-white/55">
+                {isAuthenticated && firstName ? `Welcome back, ${firstName}` : 'All-in-one media & cinema hub'}
+              </p>
 
               <div className="space-y-3.5">
                 <h1 className="text-[34px] sm:text-5xl lg:text-[56px] font-bold tracking-[-0.04em] leading-[1.05] text-slate-900 dark:text-white">
@@ -266,7 +389,7 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
                   </span>
                 </h1>
                 <p className="text-sm sm:text-[15px] text-slate-600 dark:text-white/55 leading-relaxed max-w-xl">
-                  Paste a link to save it instantly, discover movies and series, or start a free watch party with friends — all in one place.
+                  Paste a link to save it instantly, discover movies and series, or start a free watch party with friends, all in one place.
                 </p>
               </div>
 
@@ -457,6 +580,203 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
         </div>
       </section>
 
+      {/* CRAVE AURA STORE */}
+      <section className="relative rounded-[28px] sm:rounded-[32px] border border-amber-500/20 dark:border-amber-500/15 bg-gradient-to-br from-amber-50/90 via-white to-orange-50/60 dark:from-[#17121d] dark:via-[#101421] dark:to-[#0d1322] p-5 sm:p-7 lg:p-8 overflow-hidden">
+        <div className="pointer-events-none absolute -top-24 -right-20 w-64 h-64 rounded-full bg-amber-400/15 blur-3xl" />
+
+        <div className="relative flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+          <div className="space-y-2.5 max-w-xl">
+            <div className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 text-xs font-bold uppercase tracking-wider">
+              <Popcorn className="w-4 h-4" />
+              <span>Crave Aura Store</span>
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+              Movie night cravings, delivered.
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-white/50 leading-relaxed">
+              Fresh popcorn, chilled drinks, grills and small chops from food brands on StreamAura. Order straight to your location or into your watch party.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => handleOpenStore()}
+            className="self-start lg:self-auto h-11 px-5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 text-xs font-bold flex items-center gap-2 transition-all shadow-lg shadow-amber-500/20 cursor-pointer shrink-0"
+          >
+            <ShoppingBag className="w-4 h-4" />
+            <span>Open Crave Aura</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Category shortcuts */}
+        <div className="relative mt-6 flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-1">
+          {CRAVE_CATEGORIES.map(cat => (
+            <button
+              key={cat.value}
+              type="button"
+              onClick={() => handleOpenStore({ type: 'category', category: cat.value })}
+              className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/85 dark:bg-white/[0.04] hover:bg-white dark:hover:bg-white/[0.09] border border-slate-200/80 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-white/75 transition-colors cursor-pointer"
+            >
+              <span>{cat.icon}</span>
+              <span>{cat.label}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* Live menu items or category showcase */}
+        {storeLoading ? (
+          <div className="relative mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {[0, 1, 2, 3].map(i => (
+              <div key={i} className="rounded-2xl bg-white/60 dark:bg-white/[0.03] border border-slate-200/60 dark:border-white/[0.06] p-2.5 animate-pulse">
+                <div className="aspect-square rounded-xl bg-slate-200/70 dark:bg-white/[0.05]" />
+                <div className="h-3.5 w-3/4 rounded bg-slate-200/80 dark:bg-white/[0.06] mt-3" />
+                <div className="h-3 w-1/2 rounded bg-slate-200/80 dark:bg-white/[0.06] mt-2 mb-1" />
+              </div>
+            ))}
+          </div>
+        ) : topStoreProducts.length > 0 ? (
+          <div className="relative mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {topStoreProducts.map(item => {
+              const vendorName = storeVendors.find(v => v.id === item.vendorId)?.name;
+              const hasDiscount = Boolean(item.slashPrice && item.slashPrice > item.price);
+              const discountPct = hasDiscount
+                ? Math.round((((item.slashPrice as number) - item.price) / (item.slashPrice as number)) * 100)
+                : 0;
+              return (
+                <div
+                  key={item.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleOpenStore({ type: 'product', id: item.id })}
+                  onKeyDown={(e) => e.key === 'Enter' && handleOpenStore({ type: 'product', id: item.id })}
+                  className="group rounded-2xl bg-white dark:bg-white/[0.035] border border-slate-200/80 dark:border-white/[0.08] hover:border-amber-400/50 dark:hover:border-amber-400/35 p-2.5 sm:p-3 cursor-pointer transition-all hover:-translate-y-0.5 shadow-sm"
+                >
+                  <div className="relative aspect-square rounded-xl overflow-hidden bg-slate-100 dark:bg-black/30">
+                    <CraveImage
+                      src={item.image}
+                      alt={item.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                    {hasDiscount && (
+                      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-bold">
+                        -{discountPct}%
+                      </span>
+                    )}
+                    {(item.isBestSeller || item.isFeatured) && (
+                      <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded-md bg-black/75 text-amber-300 text-[9px] font-semibold">
+                        {item.isBestSeller ? 'Best Seller' : 'Featured'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2.5 px-0.5">
+                    <p className="text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-white line-clamp-1">{item.name}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-white/40 line-clamp-1 mt-0.5">
+                      {vendorName || item.category || 'Crave Aura'}
+                    </p>
+                    <div className="mt-2 flex items-center justify-between gap-1.5">
+                      <div className="min-w-0">
+                        <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-amber-300">
+                          ₦{Number(item.price).toLocaleString()}
+                        </span>
+                        {hasDiscount && (
+                          <span className="ml-1.5 text-[10px] text-slate-400 dark:text-white/30 line-through">
+                            ₦{Number(item.slashPrice).toLocaleString()}
+                          </span>
+                        )}
+                      </div>
+                      {(item.deliveryTime || '') && (
+                        <span className="hidden sm:inline-flex items-center gap-0.5 text-[10px] text-slate-500 dark:text-white/40 shrink-0">
+                          <Clock className="w-2.5 h-2.5" /> {item.deliveryTime}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="relative mt-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            {CRAVE_CATEGORIES.map(cat => (
+              <button
+                key={`tile-${cat.value}`}
+                type="button"
+                onClick={() => handleOpenStore({ type: 'category', category: cat.value })}
+                className="group rounded-2xl bg-white/85 dark:bg-white/[0.035] hover:bg-white dark:hover:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] hover:border-amber-400/45 p-4 text-left transition-all cursor-pointer"
+              >
+                <span className="text-2xl">{cat.icon}</span>
+                <p className="mt-2.5 text-xs font-semibold text-slate-900 dark:text-white leading-snug">{cat.label}</p>
+                <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                  Order now <ArrowRight className="w-2.5 h-2.5 group-hover:translate-x-0.5 transition-transform" />
+                </p>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Brand stores */}
+        {topStoreVendors.length > 0 && (
+          <div className="relative mt-6 pt-5 border-t border-amber-500/10 dark:border-white/[0.06]">
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-white/40">Popular brand stores</p>
+              <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                <Star className="w-3 h-3 fill-current" /> Freshly prepared on order
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {topStoreVendors.map(({ vendor, count }) => (
+                <div
+                  key={vendor.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleOpenStore({ type: 'vendor', id: vendor.id })}
+                  onKeyDown={(e) => e.key === 'Enter' && handleOpenStore({ type: 'vendor', id: vendor.id })}
+                  className="group flex items-center gap-3 p-3 rounded-2xl bg-white/85 dark:bg-white/[0.035] border border-slate-200/80 dark:border-white/[0.08] hover:border-amber-400/45 transition-all cursor-pointer"
+                >
+                  <CraveImage
+                    src={vendor.logo || vendor.flyer || vendor.banner || ''}
+                    alt={vendor.name}
+                    className="w-11 h-11 rounded-xl object-cover shrink-0 border border-slate-200/60 dark:border-white/10"
+                    iconClassName="w-5 h-5"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{vendor.name}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-white/40 truncate mt-0.5">
+                      {count > 0 ? `${count} ${count === 1 ? 'item' : 'items'}` : (vendor.category || 'Brand store')}
+                      {vendor.deliveryTime ? ` · ${vendor.deliveryTime}` : ''}
+                    </p>
+                  </div>
+                  <ArrowUpRight className="w-4 h-4 text-slate-400 dark:text-white/25 group-hover:text-amber-500 shrink-0" />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Perks row */}
+        <div className="relative mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-[11px] font-medium text-slate-600 dark:text-white/50">
+          <span className="inline-flex items-center gap-1.5">
+            <Truck className="w-3.5 h-3.5 text-amber-500" /> Fast delivery to your location
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <Tv className="w-3.5 h-3.5 text-amber-500" /> Order straight into cinema rooms
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-amber-500" /> Secured wallet &amp; card payments
+          </span>
+          {topStoreVendors.length === 0 && (
+            <button
+              type="button"
+              onClick={() => handleOpenStore()}
+              className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-semibold hover:underline cursor-pointer"
+            >
+              <Store className="w-3.5 h-3.5" /> Explore all Crave Aura stores
+            </button>
+          )}
+        </div>
+      </section>
+
       {/* QUICK TOOLS & REWARDS */}
       <section className="space-y-4">
         <div className="px-1">
@@ -492,7 +812,7 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
       <section className="rounded-2xl bg-slate-100/70 dark:bg-white/[0.02] border border-slate-200/70 dark:border-white/[0.05] px-4 py-4 sm:px-6">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-6">
           {[
-            { icon: Shield, text: 'Private downloads — no link tracking' },
+            { icon: Shield, text: 'Private downloads, no link tracking' },
             { icon: Zap, text: 'High-speed direct extraction servers' },
             { icon: Users, text: 'Synced watch parties with friends' },
           ].map(item => {

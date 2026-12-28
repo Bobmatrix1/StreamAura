@@ -4,12 +4,7 @@ import {
   Film,
   Play,
   Star,
-  ChevronLeft,
-  ChevronRight,
-  Pause,
   ArrowRight,
-  ArrowUpRight,
-  Flame,
 } from 'lucide-react';
 import { collection, getDocs, limit, query } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -82,13 +77,11 @@ const DeckPosterImage: React.FC<{ src: string; title: string }> = ({ src, title 
 
 export const FeaturedMovieDeck: React.FC<FeaturedMovieDeckProps> = ({ onSelectMovie, onBrowseMovies }) => {
   const [pool, setPool] = useState<FeaturedMovie[]>([]);
-  const [mode, setMode] = useState<'library' | 'recent'>('recent');
   const [isLoading, setIsLoading] = useState(true);
   const [offset, setOffset] = useState(0);
   const [dir, setDir] = useState<1 | -1>(1);
   const [activeMotion, setActiveMotion] = useState<{ key: string; type: 'in' | 'out' } | null>(null);
   const [progressCycle, setProgressCycle] = useState(0);
-  const [userPaused, setUserPaused] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [isInView, setIsInView] = useState(true);
 
@@ -173,7 +166,6 @@ export const FeaturedMovieDeck: React.FC<FeaturedMovieDeckProps> = ({ onSelectMo
 
         if (uploaded.length > 0) {
           setPool(uploaded);
-          setMode('library');
           setIsLoading(false);
           return;
         }
@@ -236,11 +228,9 @@ export const FeaturedMovieDeck: React.FC<FeaturedMovieDeckProps> = ({ onSelectMo
           deduped.push(m);
         }
         setPool(deduped);
-        setMode('recent');
       } catch {
         if (!cancelled) {
           setPool([]);
-          setMode('recent');
         }
       } finally {
         if (!cancelled) setIsLoading(false);
@@ -338,7 +328,7 @@ export const FeaturedMovieDeck: React.FC<FeaturedMovieDeckProps> = ({ onSelectMo
     };
   }, []);
 
-  const isPaused = userPaused || isHovered || !isInView || pool.length <= 1 || isLoading;
+  const isPaused = isHovered || !isInView || pool.length <= 1 || isLoading;
 
   // Precise 5s timer with pause/resume of remaining time (zero per-frame re-renders)
   useEffect(() => {
@@ -392,52 +382,8 @@ export const FeaturedMovieDeck: React.FC<FeaturedMovieDeckProps> = ({ onSelectMo
       <div className="pointer-events-none absolute -top-24 -right-16 w-52 h-52 rounded-full bg-cyan-500/12 blur-3xl" />
       <div className="pointer-events-none absolute -bottom-24 -left-16 w-48 h-48 rounded-full bg-purple-500/10 blur-3xl" />
 
-      {/* Header */}
-      <div className="relative flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          {mode === 'library' ? (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-emerald-300 text-[10px] font-bold uppercase tracking-wider">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
-              <span>Available to Watch</span>
-            </div>
-          ) : (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/12 border border-amber-500/25 text-amber-300 text-[10px] font-bold uppercase tracking-wider">
-              <Flame className="w-3 h-3" />
-              <span>Recent Releases</span>
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {!isLoading && pool.length > 1 && (
-            <button
-              type="button"
-              onClick={() => setUserPaused(p => !p)}
-              title={userPaused ? 'Resume auto-shuffle' : 'Pause auto-shuffle'}
-              aria-label={userPaused ? 'Resume auto-shuffle' : 'Pause auto-shuffle'}
-              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                userPaused
-                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                  : 'bg-white/[0.06] hover:bg-white/15 text-white/65 hover:text-white'
-              }`}
-            >
-              {userPaused ? <Play className="w-3 h-3 fill-current ml-0.5" /> : <Pause className="w-3 h-3 fill-current" />}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onBrowseMovies}
-            title="Browse all movies"
-            aria-label="Browse all movies"
-            className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/15 flex items-center justify-center text-white/70 hover:text-white transition-colors cursor-pointer"
-          >
-            <ArrowUpRight className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
       {/* Deck Stage */}
-      <div className="relative mt-5 h-[272px] sm:h-[286px] flex items-start justify-center select-none">
+      <div className="relative mt-1 h-[272px] sm:h-[286px] flex items-start justify-center select-none">
         {isLoading ? (
           <div className="relative w-[166px] h-[249px] sm:w-[172px] sm:h-[258px] mx-auto">
             <div className="absolute inset-0 rounded-2xl bg-white/[0.03] border border-white/10 rotate-[8deg] translate-x-4 translate-y-2 animate-pulse" />
@@ -623,39 +569,17 @@ export const FeaturedMovieDeck: React.FC<FeaturedMovieDeckProps> = ({ onSelectMo
         </AnimatePresence>
       </div>
 
-      {/* Manual Shuffle Controls + 5s Progress */}
+      {/* Slim 5s Auto-shuffle Progress */}
       {!isLoading && pool.length > 1 && (
-        <div className="relative mt-3.5 flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => triggerAdvance(-1)}
-            aria-label="Previous movie"
-            className="w-7 h-7 rounded-full bg-white/[0.05] hover:bg-white/15 text-white/60 hover:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-
-          <div className="flex-1 h-1 rounded-full bg-white/[0.08] overflow-hidden">
-            {pool.length > 1 && (
-              <div
-                key={progressCycle}
-                className="h-full w-full origin-left rounded-full bg-gradient-to-r from-cyan-400 to-sky-400"
-                style={{
-                  animation: `auraDeckProgress ${AUTO_INTERVAL_MS}ms linear forwards`,
-                  animationPlayState: isPaused ? 'paused' : 'running',
-                }}
-              />
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => triggerAdvance(1)}
-            aria-label="Shuffle to next movie"
-            className="w-7 h-7 rounded-full bg-white/[0.05] hover:bg-white/15 text-white/60 hover:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
+        <div className="relative mt-4 h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
+          <div
+            key={progressCycle}
+            className="h-full w-full origin-left rounded-full bg-gradient-to-r from-cyan-400 to-sky-400"
+            style={{
+              animation: `auraDeckProgress ${AUTO_INTERVAL_MS}ms linear forwards`,
+              animationPlayState: isPaused ? 'paused' : 'running',
+            }}
+          />
         </div>
       )}
 

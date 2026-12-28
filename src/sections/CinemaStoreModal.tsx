@@ -710,6 +710,102 @@ export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onCl
     } catch {}
   }, [isOpen, vendors, activeBrands, products]);
 
+  // Deep link from Home Crave Aura showcase: open a specific product, brand store, category, or search
+  const lastStoreTargetReqRef = useRef<string>('');
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const clearPending = () => {
+      try {
+        sessionStorage.removeItem('aura_pending_store_target');
+        sessionStorage.removeItem('aura_initial_vendor_store');
+      } catch {}
+    };
+
+    const scheduleTopScroll = () => {
+      setTimeout(() => scrollStoreToTop(), 60);
+    };
+
+    const applyTarget = (data: any) => {
+      if (!data || typeof data !== 'object') return;
+      const reqId = String(data.requestId || `${data.type}_${data.id || data.category || data.query || ''}`);
+      if (lastStoreTargetReqRef.current === reqId) return;
+
+      if (data.type === 'product') {
+        if (products.length === 0) return; // Wait for products snapshot
+        const prod = products.find(p => p.id === String(data.id));
+        lastStoreTargetReqRef.current = reqId;
+        clearPending();
+        setSearchQuery('');
+        setSelectedCategory('all');
+        setActiveTab('store');
+        if (prod) {
+          const vendorObj = activeBrands.find(v => v.id === prod.vendorId) || vendors.find(v => v.id === prod.vendorId) || null;
+          setSelectedVendorStore(vendorObj || null);
+          setSelectedProduct(prod);
+        } else {
+          setSelectedVendorStore(null);
+          setSelectedProduct(null);
+        }
+        scheduleTopScroll();
+        return;
+      }
+
+      if (data.type === 'vendor') {
+        if (vendors.length === 0 && products.length === 0) return; // Wait for initial store data
+        const target = String(data.id || '').toLowerCase();
+        const matched = activeBrands.find(v =>
+          String(v.id).toLowerCase() === target ||
+          (v.slug && v.slug.toLowerCase() === target) ||
+          (v.name && v.name.toLowerCase() === target)
+        ) || null;
+        lastStoreTargetReqRef.current = reqId;
+        clearPending();
+        setSearchQuery('');
+        setSelectedCategory('all');
+        setSelectedProduct(null);
+        setSelectedVendorStore(matched);
+        setActiveTab('store');
+        scheduleTopScroll();
+        return;
+      }
+
+      lastStoreTargetReqRef.current = reqId;
+      clearPending();
+      setSelectedProduct(null);
+      setSelectedVendorStore(null);
+      setActiveTab('store');
+
+      if (data.type === 'category' && data.category) {
+        const cat = String(data.category);
+        const hasBrandCat = activeBrands.some(b => b.category && b.category.toLowerCase().includes(cat.toLowerCase()));
+        if (hasBrandCat) {
+          setSelectedCategory(cat);
+          setSearchQuery('');
+        } else {
+          setSelectedCategory('all');
+          setSearchQuery(cat);
+        }
+      } else {
+        setSelectedCategory('all');
+        setSearchQuery(String(data.query || ''));
+      }
+      scheduleTopScroll();
+    };
+
+    const onOpenStoreTarget = (e: Event) => {
+      applyTarget((e as CustomEvent).detail);
+    };
+    window.addEventListener('aura_open_store_target', onOpenStoreTarget);
+
+    try {
+      const raw = sessionStorage.getItem('aura_pending_store_target');
+      if (raw) applyTarget(JSON.parse(raw));
+    } catch {}
+
+    return () => window.removeEventListener('aura_open_store_target', onOpenStoreTarget);
+  }, [isOpen, products, vendors, activeBrands]);
+
   // Brand categories for the store flyer directory
   const brandCategories = useMemo<string[]>(() => {
     const cats = Array.from(new Set(activeBrands.map(b => b.category).filter((c): c is string => Boolean(c))));
