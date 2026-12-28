@@ -1467,7 +1467,7 @@ const MovieDownloader: React.FC = () => {
 
               <button
                 onClick={() => handleSelectMovie(currentSpotlight)}
-                className="px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider border border-white/20 transition-all cursor-pointer active:scale-95 backdrop-blur-md whitespace-nowrap shrink-0"
+                className="px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider border border-white/20 transition-all cursor-pointer active:scale-95 md:backdrop-blur-md whitespace-nowrap shrink-0"
               >
                 <span>{searchType === 'series' ? 'Seasons & Info' : '4K & Details'}</span>
               </button>
@@ -1513,8 +1513,8 @@ const MovieDownloader: React.FC = () => {
       <div className="space-y-4">
         <div className="flex flex-col md:flex-row items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl bg-gradient-to-r from-[#0b1021] via-[#0d1630] to-[#120e29] border border-white/10 shadow-2xl relative overflow-hidden">
           {/* Ambient Lighting Gradients */}
-          <div className="absolute -top-24 -left-24 w-60 h-60 bg-cyan-500/15 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute -bottom-24 -right-24 w-60 h-60 bg-purple-500/15 rounded-full blur-3xl pointer-events-none" />
+          <div className="hidden md:block absolute -top-24 -left-24 w-60 h-60 bg-cyan-500/15 rounded-full blur-3xl pointer-events-none" />
+          <div className="hidden md:block absolute -bottom-24 -right-24 w-60 h-60 bg-purple-500/15 rounded-full blur-3xl pointer-events-none" />
 
           <div className="flex items-center gap-4 relative z-10 text-center md:text-left">
             <div
@@ -1667,7 +1667,7 @@ const MovieDownloader: React.FC = () => {
                 {showSuggestions && !isSearching && suggestions.length > 0 && (
                   <div 
                     onMouseDown={(e) => e.preventDefault()}
-                    className="absolute top-full left-0 right-0 mt-2 z-50 rounded-2xl bg-[#0b1021]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-2 space-y-1"
+                    className="absolute top-full left-0 right-0 mt-2 z-50 rounded-2xl bg-[#0b1021]/95 md:backdrop-blur-xl border border-white/15 shadow-2xl p-2 space-y-1"
                   >
                     <div className="px-3 py-1.5 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-white/40 border-b border-white/5 mb-1">
                       <span>StreamAura Recommendations</span>
@@ -2631,7 +2631,7 @@ const MovieDownloader: React.FC = () => {
         <AnimatePresence>
           {showPreOrderModal && (
             <div 
-              className="fixed inset-0 w-screen h-screen z-[100000] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+              className="fixed inset-0 w-screen h-screen z-[100000] flex items-center justify-center p-4 bg-black/85 md:backdrop-blur-md"
               onClick={handleClosePreOrderModal}
             >
               <motion.div 
@@ -2707,7 +2707,7 @@ const MovieDownloader: React.FC = () => {
       {typeof document !== 'undefined' && createPortal(
         <AnimatePresence>
           {showPlayer && cloudData && (
-            <div className="fixed inset-0 w-screen h-screen z-[99999] bg-black/95 backdrop-blur-md flex flex-col">
+            <div className="fixed inset-0 w-screen h-screen z-[99999] bg-black/95 md:backdrop-blur-md flex flex-col">
               <div className="p-4 flex justify-between items-center bg-black/80 border-b border-white/10">
                 <div className="flex items-center gap-3">
                   <Play className="text-cyan-400 w-5 h-5 fill-current" />
@@ -2751,7 +2751,7 @@ const MovieDownloader: React.FC = () => {
         <AnimatePresence>
           {activeTrailer && (
             <div 
-              className="fixed inset-0 w-screen h-screen bg-black/90 backdrop-blur-md flex items-center justify-center z-[99999] p-3 sm:p-4 md:p-6 font-sans"
+              className="fixed inset-0 w-screen h-screen bg-black/90 md:backdrop-blur-md flex items-center justify-center z-[99999] p-3 sm:p-4 md:p-6 font-sans"
               onClick={() => setActiveTrailer(null)}
             >
               <motion.div 
@@ -2937,10 +2937,11 @@ const MovieCard = React.memo<{
     <div 
       id={`movie-card-${movie.id}`}
       onClick={() => onSelect(movie)} 
-      className={`group cursor-pointer overflow-hidden rounded-2xl border transition-all duration-300 flex flex-col h-full select-none relative ${
+      style={{ contentVisibility: 'auto', containIntrinsicSize: '220px 330px' }}
+      className={`group cursor-pointer overflow-hidden rounded-2xl border transition-[border-color,background-color] duration-200 flex flex-col h-full select-none relative ${
         isHighlighted 
-          ? 'border-cyan-400 ring-4 ring-cyan-400/90 shadow-[0_0_35px_rgba(6,182,212,0.9)] scale-[1.04] z-30 bg-[#0e172e]' 
-          : 'border-white/10 hover:border-cyan-500/50 bg-[#080d1a] hover:bg-[#0c1428] shadow-md hover:shadow-cyan-500/15 hover:-translate-y-1 active:scale-[0.98]'
+          ? 'border-cyan-400 ring-2 ring-cyan-400/80 shadow-[0_0_20px_rgba(6,182,212,0.45)] z-30 bg-[#0e172e]' 
+          : 'border-white/10 hover:border-cyan-500/50 bg-[#080d1a] hover:bg-[#0c1428] shadow-sm md:hover:shadow-cyan-500/10 md:hover:-translate-y-1 active:scale-[0.99]'
       }`}
     >
       <div className="aspect-[2/3] relative overflow-hidden bg-[#0a0f20]">
@@ -2958,6 +2959,7 @@ const MovieCard = React.memo<{
             alt={movie.title}
             loading={priority || isPreloaded ? "eager" : "lazy"}
             decoding="async"
+            fetchPriority={priority ? "high" : "auto"}
             referrerPolicy="no-referrer"
             onLoad={() => {
               if (imgSrc) preloadedImageUrls.add(imgSrc);
@@ -2965,7 +2967,7 @@ const MovieCard = React.memo<{
             onError={() => {
               setImgError(true);
             }}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 relative z-0" 
+            className="w-full h-full object-cover md:group-hover:scale-105 md:transition-transform md:duration-300 relative z-0" 
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-b from-[#0f172a] to-[#080d1a] text-white/40 gap-2 p-3 text-center">
