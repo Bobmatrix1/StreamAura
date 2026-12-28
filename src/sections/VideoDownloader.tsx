@@ -163,7 +163,7 @@ const VideoDownloader: React.FC = () => {
       e.preventDefault();
       setUrl(pastedText);
       activeUrlRef.current = pastedText;
-      const info = await getMediaInfo(pastedText);
+      const info = await getMediaInfo(pastedText, 'video');
       if (info && activeUrlRef.current === pastedText) {
         setCurrentPreview(info);
         showSuccess('Video detected successfully!');
@@ -179,7 +179,7 @@ const VideoDownloader: React.FC = () => {
         if (text && (text.includes('http://') || text.includes('https://') || text.includes('www.'))) {
           setUrl(text);
           activeUrlRef.current = text;
-          const info = await getMediaInfo(text);
+          const info = await getMediaInfo(text, 'video');
           if (info && activeUrlRef.current === text) {
             setCurrentPreview(info);
             showSuccess('Link pasted and video detected!');
@@ -203,7 +203,7 @@ const VideoDownloader: React.FC = () => {
         return;
       }
       activeUrlRef.current = targetUrl;
-      const info = await getMediaInfo(targetUrl);
+      const info = await getMediaInfo(targetUrl, 'video');
       if (info && activeUrlRef.current === targetUrl) {
         setCurrentPreview(info);
       }
@@ -229,7 +229,7 @@ const VideoDownloader: React.FC = () => {
       setUrl(link);
       activeUrlRef.current = link;
       (async () => {
-        const info = await getMediaInfo(link);
+        const info = await getMediaInfo(link, 'video');
         if (info && activeUrlRef.current === link) {
           setCurrentPreview(info);
         }

@@ -53,13 +53,14 @@ export const isPlatformSupported = (platform: Platform): boolean => {
  */
 export const extractVideoInfo = async (
   url: string, 
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  mediaType?: 'music' | 'video'
 ): Promise<ApiResponse<VideoInfo> & { cancelled?: boolean }> => {
   try {
     const response = await fetch(`${API_BASE_URL}/api/extract`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify(mediaType ? { url, mediaType } : { url }),
       signal
     });
     
@@ -91,7 +92,7 @@ export const extractMusicInfo = async (
   url: string,
   signal?: AbortSignal
 ): Promise<ApiResponse<MusicInfo> & { cancelled?: boolean }> => {
-  const result = await extractVideoInfo(url, signal);
+  const result = await extractVideoInfo(url, signal, 'music');
   if (result.success && result.data) {
     return {
       success: true,

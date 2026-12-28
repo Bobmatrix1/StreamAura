@@ -22,6 +22,8 @@ import html
 import traceback
 import random
 import json
+import shutil
+import subprocess
 import tempfile
 from typing import List, Optional, Union
 import firebase_admin
@@ -148,6 +150,8 @@ os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 class ExtractRequest(BaseModel):
     url: str
+    mediaType: Optional[str] = None
+    media_type: Optional[str] = None
 
 def format_size(size_bytes):
     if not size_bytes: return "Fast"
@@ -338,10 +342,11 @@ def extract_youtube_id(url: str) -> str:
             return m.group(1) if '(' in p else url
     return ""
 
-async def extract_youtube_rapidapi(url: str):
+async def extract_youtube_rapidapi(url: str, proxied: bool = False):
     """
     RapidAPI YouTube Extractor using social-media-video-downloader API.
-    Provides direct high-speed tunnel streaming links up to 4K (2160p) + MP3 audio.
+    Provides tunnel streaming links up to 4K (2160p) + audio streams.
+    Set proxied=True to use SMVD's own proxy tunnel (prevents googlevideo IP-lock 403s).
     """
     rapidapi_key = os.getenv("RAPIDAPI_KEY", "").strip()
     if not rapidapi_key:
@@ -357,15 +362,27 @@ async def extract_youtube_rapidapi(url: str):
         "X-RapidAPI-Host": host,
         "Accept": "application/json"
     }
+    params = {"videoId": video_id}
+    if proxied:
+        params["urlAccess"] = "proxied"
 
     try:
-        async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
-            resp = await client.get(
-                f"https://{host}/youtube/v3/video/details",
-                params={"videoId": video_id},
-                headers=headers
-            )
-            if resp.status_code == 200 and resp.text.strip().startswith("{"):
+        req_timeout = 14.0 if proxied else 12.0
+        resp = None
+        for attempt in range(2):
+            try:
+                async with httpx.AsyncClient(timeout=req_timeout, follow_redirects=True) as client:
+                    resp = await client.get(
+                        f"https://{host}/youtube/v3/video/details",
+                        params=params,
+                        headers=headers
+                    )
+                break
+            except httpx.TimeoutException:
+                if attempt == 1:
+                    raise
+                print(f"RapidAPI YouTube timeout (attempt {attempt + 1}), retrying...")
+        if resp is not None and resp.status_code == 200 and resp.text.strip().startswith("{"):
                 data = resp.json()
                 contents = data.get("contents", [])
                 metadata = data.get("metadata", {})
@@ -405,25 +422,45 @@ async def extract_youtube_rapidapi(url: str):
                                 "url": dl_url
                             })
 
-                    audios = c0.get("audios", [])
-                    for a in audios:
+                    raw_audios = c0.get("audios", []) or []
+                    ranked_audios = []
+                    seen_itags = set()
+                    for a in raw_audios:
+                        meta = a.get("metadata", {}) or {}
+                        abr_val = meta.get("average_bitrate") or meta.get("bitrate") or 0
+                        try:
+                            abr_num = float(abr_val)
+                        except Exception:
+                            abr_num = 0.0
+                        itag = meta.get("itag")
+                        ranked_audios.append((abr_num, itag, a, meta))
+                    ranked_audios.sort(key=lambda item: item[0], reverse=True)
+
+                    added_audio = 0
+                    for abr_num, itag, a, meta in ranked_audios:
+                        if added_audio >= 3:
+                            break
+                        if itag is not None and itag in seen_itags:
+                            continue
                         a_url = a.get("url")
-                        meta = a.get("metadata", {})
                         size_text = meta.get("content_length_text") or "Audio"
                         if a_url:
+                            if itag is not None:
+                                seen_itags.add(itag)
                             if "smvd.xyz" in a_url and "token=" not in a_url:
                                 src = urllib.parse.quote(f"https://www.youtube.com/watch?v={video_id}", safe='')
                                 dl_url = a_url + f"#token=proxy&yt={src}"
                             else:
                                 dl_url = a_url
+                            kbps = int(round(abr_num / 1000)) if abr_num >= 1000 else 0
                             formats.append({
-                                "quality": "Original Audio (MP3/M4A)",
+                                "quality": f"Original Audio ({kbps}kbps)" if kbps else "Original Audio (MP3/M4A)",
                                 "format": "MP3",
                                 "resolution": "Audio",
                                 "size": size_text,
                                 "url": dl_url
                             })
-                            break
+                            added_audio += 1
 
                 if formats:
                     return {
@@ -2256,6 +2293,9 @@ async def _extract_info_impl(request: ExtractRequest):
     
     # Platform Detection
     lower_url = url.lower()
+    req_media_type = (request.mediaType or request.media_type or "").strip().lower()
+    if req_media_type == "music":
+        media_type = "music"
     if "tiktok.com" in lower_url or "tikwm.com" in lower_url:
         platform = "TikTok"
     elif "instagram.com" in lower_url or "instagr.am" in lower_url:
@@ -2266,7 +2306,9 @@ async def _extract_info_impl(request: ExtractRequest):
         platform = "YouTube Music"
         media_type = "music"
     elif "youtube.com" in lower_url or "youtu.be" in lower_url:
-        platform = "YouTube"
+        platform = "YouTube Music" if (media_type == "music" and req_media_type == "music" and "music.youtube.com" in lower_url) else "YouTube"
+        if req_media_type == "music":
+            media_type = "music"
     elif "music.apple.com" in lower_url or "itunes.apple.com" in lower_url:
         platform = "Apple Music"
         media_type = "music"
@@ -2332,26 +2374,32 @@ async def _extract_info_impl(request: ExtractRequest):
             return {"success": True, "data": tw_data}
 
     elif platform in ["YouTube", "YouTube Music"]:
-        yt_data = await extract_youtube_rapidapi(url)
+        wants_music = media_type == "music" or platform == "YouTube Music"
+        # For music requests use SMVD proxied tunnel links so downloads don't hit googlevideo IP-lock 403s
+        yt_data = await extract_youtube_rapidapi(url, proxied=wants_music)
+        if (not yt_data or not yt_data.get("qualities")) and wants_music:
+            yt_data = await extract_youtube_rapidapi(url, proxied=False)
         if yt_data and yt_data.get("qualities"):
-            if platform == "YouTube Music":
-                yt_data["platform"] = "YouTube Music"
+            if wants_music:
+                yt_data["platform"] = "YouTube Music" if (platform == "YouTube Music" or "music.youtube.com" in lower_url) else "YouTube"
                 yt_data["mediaType"] = "music"
                 audios = [q for q in yt_data.get("qualities", []) if q.get("resolution") == "Audio" or q.get("format") == "MP3"]
-                videos = [q for q in yt_data.get("qualities", []) if q.get("resolution") != "Audio" and q.get("format") != "MP3"]
                 best_a = audios[0] if audios else None
                 if best_a:
-                    m_formats = [
-                        {"quality": "320kbps MP3 (Ultra Quality)", "format": "MP3", "resolution": "Audio", "size": "HQ ~9.5 MB", "url": best_a["url"]},
-                        {"quality": "256kbps MP3 (High Quality)", "format": "MP3", "resolution": "Audio", "size": "HQ ~7.5 MB", "url": best_a["url"]},
-                        {"quality": "192kbps MP3 (Standard Quality)", "format": "MP3", "resolution": "Audio", "size": "Standard ~5.5 MB", "url": best_a["url"]},
-                        {"quality": "Original Audio (MP3/M4A)", "format": "MP3", "resolution": "Audio", "size": best_a.get("size", "Audio"), "url": best_a["url"]}
+                    best_url = best_a["url"]
+                    yt_data["url"] = url
+                    yt_data["qualities"] = [
+                        {"quality": "320kbps MP3 (Ultra Quality)", "format": "MP3", "resolution": "Audio", "size": "Ultra MP3", "url": best_url},
+                        {"quality": "256kbps MP3 (High Quality)", "format": "MP3", "resolution": "Audio", "size": "High MP3", "url": best_url},
+                        {"quality": "192kbps MP3 (Standard Quality)", "format": "MP3", "resolution": "Audio", "size": "Standard MP3", "url": best_url},
+                        {"quality": "128kbps MP3 (Fast Download)", "format": "MP3", "resolution": "Audio", "size": "Fast MP3", "url": best_url},
                     ]
-                    if videos:
-                        m_formats.extend(videos[:2])
-                    yt_data["qualities"] = m_formats
-            print(f"Direct RapidAPI YouTube/Music Extractor Success for: {url}")
-            return {"success": True, "data": yt_data}
+                    print(f"Direct RapidAPI YouTube Music Extractor Success for: {url}")
+                    return {"success": True, "data": yt_data}
+                # No audio stream in response; fall through to other extractors
+            else:
+                print(f"Direct RapidAPI YouTube Extractor Success for: {url}")
+                return {"success": True, "data": yt_data}
 
     # 2. Secondary API Attempt (SMVD API if configured)
     smvd_status = "Skipped"
@@ -2515,15 +2563,204 @@ async def _extract_info_impl(request: ExtractRequest):
             error_msg = f"No video found in this {platform} link. Please ensure the post contains a video and is public."
         return JSONResponse(status_code=400, content={"success": False, "error": error_msg})
 
+_FFMPEG_BIN_CACHE = None
+
+
+def _get_ffmpeg_binary() -> Optional[str]:
+    """Locate an ffmpeg executable on the host or via imageio-ffmpeg (works on pip-only Render builds)."""
+    global _FFMPEG_BIN_CACHE
+    if _FFMPEG_BIN_CACHE is not None:
+        return _FFMPEG_BIN_CACHE or None
+    candidates = []
+    env_ff = os.getenv("FFMPEG_PATH", "").strip()
+    if env_ff:
+        candidates.append(env_ff)
+    which_ff = shutil.which("ffmpeg")
+    if which_ff:
+        candidates.append(which_ff)
+    try:
+        import imageio_ffmpeg
+        candidates.append(imageio_ffmpeg.get_ffmpeg_exe())
+    except Exception:
+        pass
+    for c in candidates:
+        if c and os.path.exists(c):
+            _FFMPEG_BIN_CACHE = c
+            return c
+    _FFMPEG_BIN_CACHE = ""
+    return None
+
+
+def _cleanup_paths(paths):
+    for p in paths:
+        try:
+            if p and os.path.exists(p):
+                os.remove(p)
+        except Exception:
+            pass
+
+
+def _audio_bitrate_kbps(quality: str) -> str:
+    m = re.search(r'(\d+)\s*kbps', (quality or "").lower())
+    if m:
+        try:
+            kb = int(m.group(1))
+            if 64 <= kb <= 320:
+                return str(kb)
+        except Exception:
+            pass
+    if "256" in (quality or ""):
+        return "256"
+    if "192" in (quality or ""):
+        return "192"
+    if "128" in (quality or ""):
+        return "128"
+    return "320"
+
+
+def _is_mp3_bytes(head: bytes) -> bool:
+    if len(head) < 3:
+        return False
+    if head[:3] == b"ID3":
+        return True
+    return head[0] == 0xFF and (head[1] & 0xE0) == 0xE0
+
+
+async def _fetch_stream_to_file(fetch_url: str, dest_path: str, referer: Optional[str] = None, expect_audio: bool = False) -> str:
+    """Stream a direct URL to disk. Raises on HTTP errors, JSON/HTML error pages, or tiny bodies."""
+    fetch_url = fetch_url.split("#", 1)[0]
+    req_headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "*/*",
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+    if referer:
+        req_headers["Referer"] = referer
+    elif "tiktok" in fetch_url or "tikwm" in fetch_url:
+        req_headers["Referer"] = "https://www.tiktok.com/"
+    elif "instagram" in fetch_url or "cdninstagram" in fetch_url:
+        req_headers["Referer"] = "https://www.instagram.com/"
+    elif "facebook" in fetch_url or "fbcdn" in fetch_url:
+        req_headers["Referer"] = "https://www.facebook.com/"
+
+    timeout = httpx.Timeout(20.0, read=120.0)
+    async with httpx.AsyncClient(follow_redirects=True, timeout=timeout) as client:
+        async with client.stream("GET", fetch_url, headers=req_headers) as response:
+            if response.status_code not in (200, 206):
+                raise Exception(f"Upstream stream returned HTTP {response.status_code}")
+            content_type = (response.headers.get("content-type") or "").lower()
+            if "application/json" in content_type or "text/html" in content_type:
+                raise Exception(f"Upstream returned non-media content ({content_type})")
+
+            first_chunk = None
+            total = 0
+            with open(dest_path, "wb") as f:
+                async for chunk in response.aiter_bytes(chunk_size=65536):
+                    if not chunk:
+                        continue
+                    if first_chunk is None:
+                        first_chunk = chunk
+                        stripped = chunk.lstrip()
+                        if stripped.startswith(b"{") or stripped.startswith(b"<"):
+                            raise Exception("Upstream returned an error payload instead of media")
+                        if expect_audio and "video" in content_type and "audio" not in content_type:
+                            raise Exception(f"Expected audio stream, got {content_type}")
+                    f.write(chunk)
+                    total += len(chunk)
+
+            if total < 4096:
+                raise Exception("Downloaded stream was empty")
+            return content_type
+
+
+def _convert_file_to_mp3_sync(src_path: str, dst_path: str, bitrate_kbps: str) -> bool:
+    ffmpeg_bin = _get_ffmpeg_binary()
+    if not ffmpeg_bin:
+        return False
+    try:
+        proc = subprocess.run(
+            [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", src_path, "-vn", "-codec:a", "libmp3lame", "-b:a", f"{bitrate_kbps}k", "-ar", "44100", dst_path],
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        if proc.returncode != 0:
+            print(f"ffmpeg MP3 transcode stderr: {(proc.stderr or '')[:240]}")
+        return proc.returncode == 0 and os.path.exists(dst_path) and os.path.getsize(dst_path) > 1024
+    except Exception as ff_err:
+        print(f"ffmpeg MP3 transcode error: {ff_err}")
+        return False
+
+
+def _sniff_non_mp3_audio_ext(path: str) -> str:
+    try:
+        with open(path, "rb") as f:
+            head = f.read(16)
+        if len(head) >= 8 and head[4:8] == b"ftyp":
+            return ".m4a"
+        if head[:4] == b"\x1aE\xdf\xa3":
+            return ".webm"
+    except Exception:
+        pass
+    return ".m4a"
+
+
+async def _build_audio_file_response(raw_path: str, safe_filename: str, bitrate_kbps: str, background_tasks: BackgroundTasks):
+    """Convert raw audio stream to genuine MP3 when needed, falling back to native container only if ffmpeg is absent."""
+    is_mp3 = False
+    try:
+        with open(raw_path, "rb") as f:
+            is_mp3 = _is_mp3_bytes(f.read(4))
+    except Exception:
+        pass
+
+    expose_headers = {"Access-Control-Expose-Headers": "Content-Disposition, Content-Type, Content-Length"}
+
+    if not is_mp3 and _get_ffmpeg_binary():
+        mp3_path = raw_path + ".converted.mp3"
+        ok = await asyncio.get_event_loop().run_in_executor(
+            None, _convert_file_to_mp3_sync, raw_path, mp3_path, bitrate_kbps
+        )
+        if ok:
+            background_tasks.add_task(_cleanup_paths, [raw_path, mp3_path])
+            return FileResponse(path=mp3_path, filename=safe_filename, media_type="audio/mpeg", headers=expose_headers)
+
+    if is_mp3:
+        background_tasks.add_task(_cleanup_paths, [raw_path])
+        return FileResponse(path=raw_path, filename=safe_filename, media_type="audio/mpeg", headers=expose_headers)
+
+    # Last resort if ffmpeg unavailable: return authentic container so players can decode it
+    ext = _sniff_non_mp3_audio_ext(raw_path)
+    alt_name = os.path.splitext(safe_filename)[0] + ext
+    media_ct = "audio/mp4" if ext == ".m4a" else "audio/webm"
+    background_tasks.add_task(_cleanup_paths, [raw_path])
+    return FileResponse(path=raw_path, filename=alt_name, media_type=media_ct, headers=expose_headers)
+
+
+def _extract_yt_source_from_fragment(u: str) -> Optional[str]:
+    if "#" not in u:
+        return None
+    try:
+        frag_params = urllib.parse.parse_qs(u.split("#", 1)[1])
+        raw = (frag_params.get("yt") or [None])[0]
+        if raw:
+            decoded = urllib.parse.unquote(raw)
+            if "youtube.com" in decoded or "youtu.be" in decoded:
+                return decoded
+    except Exception:
+        pass
+    return None
+
+
 @app.get("/api/download")
 async def download_media(
-    url: str, 
-    background_tasks: BackgroundTasks, 
+    url: str,
+    background_tasks: BackgroundTasks,
     filename: str = "video.mp4",
     quality: str = "best",
     referer: Optional[str] = None
 ):
-    safe_filename = re.sub(r'[^a-zA-Z0-9._-]', '_', filename)
+    safe_filename = re.sub(r'[^a-zA-Z0-9._-]', '_', filename or "download")
     if not safe_filename.endswith(('.mp4', '.mp3', '.m4a', '.webm')):
         safe_filename += '.mp4'
 
@@ -2531,214 +2768,310 @@ async def download_media(
     if is_audio and not safe_filename.endswith('.mp3'):
         safe_filename = os.path.splitext(safe_filename)[0] + '.mp3'
 
-    # 0. If a raw music platform URL was provided directly, resolve to exact audio stream
-    lower_u = url.lower()
-    if is_audio or any(p in lower_u for p in ["spotify.com", "music.apple.com", "itunes.apple.com", "deezer.com", "deezer.page.link"]):
-        resolved_stream = None
-        if "spotify.com" in lower_u:
-            s_data = await extract_spotify_direct(url)
-            if s_data and s_data.get("qualities"):
-                resolved_stream = s_data["qualities"][0].get("url")
-        elif "music.apple.com" in lower_u or "itunes.apple.com" in lower_u:
-            a_data = await extract_apple_music_direct(url)
-            if a_data and a_data.get("qualities"):
-                resolved_stream = a_data["qualities"][0].get("url")
-        elif "deezer.com" in lower_u or "deezer.page.link" in lower_u:
-            d_data = await extract_deezer_direct(url)
-            if d_data and d_data.get("qualities"):
-                resolved_stream = d_data["qualities"][0].get("url")
-        elif "soundcloud.com" in lower_u:
-            sc_data = await extract_soundcloud_direct(url)
-            if sc_data and sc_data.get("qualities"):
-                resolved_stream = sc_data["qualities"][0].get("url")
-        
-        if resolved_stream:
-            url = resolved_stream
-            lower_u = url.lower()
-
-    # Determine audio bitrate if audio
-    bitrate = "320"
-    if "256" in quality:
-        bitrate = "256"
-    elif "192" in quality:
-        bitrate = "192"
-    elif "128" in quality:
-        bitrate = "128"
-
     temp_id = str(uuid.uuid4())
     temp_path = os.path.join(DOWNLOAD_DIR, f"{temp_id}_{safe_filename}")
+    bitrate = _audio_bitrate_kbps(quality)
 
-    # 1. Fast Direct CDN Streaming for direct media links (Excluding YouTube/googlevideo)
-    is_direct_cdn = any(cdn in lower_u for cdn in [
+    frag_yt_source = _extract_yt_source_from_fragment(url)
+    lower_u = url.lower()
+
+    # =========================
+    # AUDIO DOWNLOAD PIPELINE
+    # =========================
+    if is_audio:
+        yt_source_url = None
+        if frag_yt_source:
+            yt_source_url = frag_yt_source
+        elif any(p in lower_u for p in ["youtube.com", "youtu.be"]):
+            yt_source_url = url
+
+        # Candidate direct audio stream URLs to try before re-extracting via RapidAPI
+        direct_audio_urls = []
+        resolved_stream = None
+
+        # 1. Native music platform resolvers (Spotify, Apple Music, Deezer, SoundCloud)
+        if any(p in lower_u for p in ["spotify.com", "music.apple.com", "itunes.apple.com", "deezer.com", "deezer.page.link", "soundcloud.com"]):
+            try:
+                if "spotify.com" in lower_u:
+                    s_data = await extract_spotify_direct(url)
+                    if s_data and s_data.get("qualities"):
+                        resolved_stream = s_data["qualities"][0].get("url")
+                elif "music.apple.com" in lower_u or "itunes.apple.com" in lower_u:
+                    a_data = await extract_apple_music_direct(url)
+                    if a_data and a_data.get("qualities"):
+                        resolved_stream = a_data["qualities"][0].get("url")
+                elif "deezer.com" in lower_u or "deezer.page.link" in lower_u:
+                    d_data = await extract_deezer_direct(url)
+                    if d_data and d_data.get("qualities"):
+                        resolved_stream = d_data["qualities"][0].get("url")
+                elif "soundcloud.com" in lower_u:
+                    sc_data = await extract_soundcloud_direct(url)
+                    if sc_data and sc_data.get("qualities"):
+                        resolved_stream = sc_data["qualities"][0].get("url")
+            except Exception as plat_err:
+                print(f"Music platform resolver notice: {plat_err}")
+
+        if resolved_stream and "youtube.com" not in resolved_stream.lower() and "googlevideo.com" not in resolved_stream.lower():
+            direct_audio_urls.append(resolved_stream)
+            # If resolved stream embeds YouTube source info, keep it as fallback
+            resolved_yt = _extract_yt_source_from_fragment(resolved_stream)
+            if resolved_yt and not yt_source_url:
+                yt_source_url = resolved_yt
+
+        # 2. Direct tunnel/CDN link passed by frontend (e.g. smvd.xyz quality URL)
+        base_lower_u = url.split("#", 1)[0].lower()
+        is_direct_link = any(cdn in base_lower_u for cdn in ["smvd.xyz", "cdninstagram.com", "fbcdn.net", "twimg.com", ".mp3", ".m4a"]) and "youtube.com" not in base_lower_u and "youtu.be" not in base_lower_u and "googlevideo.com" not in base_lower_u
+        if is_direct_link and url.split("#", 1)[0] not in direct_audio_urls:
+            direct_audio_urls.append(url)
+
+        last_audio_error = None
+
+        # Try direct stream URLs first
+        for idx, d_url in enumerate(direct_audio_urls[:3]):
+            attempt_path = f"{temp_path}.part{idx}"
+            try:
+                await _fetch_stream_to_file(d_url, attempt_path, referer=referer, expect_audio=True)
+                return await _build_audio_file_response(attempt_path, safe_filename, bitrate, background_tasks)
+            except Exception as d_err:
+                last_audio_error = d_err
+                _cleanup_paths([attempt_path])
+                print(f"Audio direct candidate {idx} failed: {d_err}")
+
+        # 3. YouTube audio via SMVD proxied tunnel (bypasses Google IP-lock 403 and Render yt-dlp bot block)
+        if yt_source_url:
+            try:
+                yt_audio = await extract_youtube_rapidapi(yt_source_url, proxied=True)
+                if not yt_audio or not yt_audio.get("qualities"):
+                    yt_audio = await extract_youtube_rapidapi(yt_source_url, proxied=False)
+                audio_qualities = [
+                    q for q in (yt_audio or {}).get("qualities", [])
+                    if q.get("resolution") == "Audio" or q.get("format") == "MP3"
+                ]
+                tried_hosts = set()
+                attempt_idx = 0
+                for q in audio_qualities:
+                    if attempt_idx >= 2:
+                        break
+                    aurl = (q.get("url") or "").split("#", 1)[0]
+                    if not aurl or aurl in tried_hosts:
+                        continue
+                    tried_hosts.add(aurl)
+                    attempt_path = f"{temp_path}.ytpart{attempt_idx}"
+                    attempt_idx += 1
+                    try:
+                        await _fetch_stream_to_file(aurl, attempt_path, expect_audio=True)
+                        return await _build_audio_file_response(attempt_path, safe_filename, bitrate, background_tasks)
+                    except Exception as smvd_a_err:
+                        last_audio_error = smvd_a_err
+                        _cleanup_paths([attempt_path])
+                        print(f"YouTube proxied audio stream attempt failed: {smvd_a_err}")
+            except Exception as rap_err:
+                last_audio_error = rap_err
+                print(f"YouTube RapidAPI audio notice: {rap_err}")
+
+            # 4. Last resort: yt-dlp audio (with ffmpeg MP3 postprocessing when available)
+            try:
+                loop = asyncio.get_event_loop()
+                out_base = os.path.join(DOWNLOAD_DIR, f"{temp_id}_audio")
+                raw_outtmpl = f"{out_base}.%(ext)s"
+                target_mp3 = f"{out_base}.mp3"
+                ffmpeg_bin = _get_ffmpeg_binary()
+
+                ydl_opts = {
+                    'format': 'bestaudio[ext=m4a]/bestaudio/best',
+                    'outtmpl': raw_outtmpl,
+                    'quiet': True,
+                    'no_warnings': True,
+                    'nocheckcertificate': True,
+                    'socket_timeout': 20,
+                    'extractor_args': {
+                        'youtube': {
+                            'player_client': ['android', 'ios', 'tv'],
+                        }
+                    },
+                    'http_headers': {
+                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                    }
+                }
+                if ffmpeg_bin:
+                    ydl_opts['ffmpeg_location'] = os.path.dirname(ffmpeg_bin)
+                    ydl_opts['postprocessors'] = [{
+                        'key': 'FFmpegExtractAudio',
+                        'preferredcodec': 'mp3',
+                        'preferredquality': bitrate,
+                    }]
+
+                def _run_ydl_audio():
+                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                        ydl.download([yt_source_url])
+
+                await loop.run_in_executor(None, _run_ydl_audio)
+
+                actual_path = target_mp3 if os.path.exists(target_mp3) else None
+                if not actual_path:
+                    for ext in ['.mp3', '.m4a', '.webm', '.opus', '.ogg', '.wav']:
+                        candidate = f"{out_base}{ext}"
+                        if os.path.exists(candidate):
+                            actual_path = candidate
+                            break
+                if actual_path:
+                    return await _build_audio_file_response(actual_path, safe_filename, bitrate, background_tasks)
+            except Exception as ydl_a_err:
+                last_audio_error = ydl_a_err
+                print(f"yt-dlp audio fallback notice: {str(ydl_a_err)[:300]}")
+
+        print(f"Audio download failed. Last error: {last_audio_error}")
+        return JSONResponse(
+            status_code=502,
+            content={"success": False, "error": "We couldn't fetch this audio track from the source right now. Please try again in a moment."}
+        )
+
+    # =========================
+    # VIDEO DOWNLOAD PIPELINE
+    # =========================
+    base_lower_u = url.split("#", 1)[0].lower()
+    expose = {"Access-Control-Expose-Headers": "Content-Disposition, Content-Type, Content-Length"}
+    yt_src_for_video = frag_yt_source
+    if not yt_src_for_video and ("youtube.com" in base_lower_u or "youtu.be" in base_lower_u):
+        yt_src_for_video = url.split("#", 1)[0]
+
+    # Ensure video filename has a video extension
+    if safe_filename.endswith('.mp3'):
+        safe_filename = os.path.splitext(safe_filename)[0] + '.mp4'
+    elif not safe_filename.endswith(('.mp4', '.m4a', '.webm')):
+        safe_filename = safe_filename + '.mp4'
+
+    # 1. Fast Direct CDN Streaming for non-YouTube direct media links (TikTok, IG, FB, X, raw MP4)
+    is_non_yt_cdn = ("smvd.xyz" not in base_lower_u) and any(cdn in base_lower_u for cdn in [
         "tikwm.com", "tiktokcdn", "tiktok.com/video/", ".tiktok.com/", "cdninstagram.com", "fbcdn.net",
-        "twimg.com", "smvd.xyz"
-    ]) or (not is_audio and any(cdn in lower_u for cdn in [".mp4", "mime=video", "mime_type=video", "bytestart=", "token="]) and "googlevideo.com" not in lower_u)
-    
-    # Direct CDN for genuine MP3 audio (e.g. soundcloud cdn ending in .mp3, but not googlevideo Opus)
-    if is_audio and ".mp3" in lower_u and not any(yt in lower_u for yt in ["youtube.com", "youtu.be", "googlevideo.com"]):
-        is_direct_cdn = True
+        "twimg.com", ".mp4", "mime=video", "mime_type=video", "bytestart="
+    ]) and "googlevideo.com" not in base_lower_u
 
-    if is_direct_cdn and not ("youtube.com" in lower_u or "youtu.be" in lower_u or "googlevideo.com" in lower_u):
+    if is_non_yt_cdn:
         try:
-            fetch_url = url.split("#", 1)[0]
-            req_headers = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-                "Accept": "*/*",
-                "Accept-Language": "en-US,en;q=0.9",
-                "Connection": "keep-alive",
-            }
-            if referer:
-                req_headers["Referer"] = referer
-            elif "tiktok" in url or "tikwm" in url:
-                req_headers["Referer"] = "https://www.tiktok.com/"
-            elif "instagram" in url or "cdninstagram" in url:
-                req_headers["Referer"] = "https://www.instagram.com/"
-            elif "facebook" in url or "fbcdn" in url:
-                req_headers["Referer"] = "https://www.facebook.com/"
-
-            async with httpx.AsyncClient(follow_redirects=True, timeout=60.0) as client:
-                async with client.stream("GET", fetch_url, headers=req_headers) as response:
-                    if response.status_code in [200, 206]:
-                        with open(temp_path, "wb") as f:
-                            async for chunk in response.aiter_bytes(chunk_size=65536):
-                                f.write(chunk)
-                        
-                        background_tasks.add_task(lambda: os.path.exists(temp_path) and os.remove(temp_path))
-                        media_type = "audio/mpeg" if safe_filename.endswith(".mp3") else "video/mp4"
-                        return FileResponse(path=temp_path, filename=safe_filename, media_type=media_type, headers={"Access-Control-Allow-Origin": "*"})
-                    else:
-                        print(f"Direct CDN non-OK status {response.status_code} for {fetch_url[:120]}")
-                        # Don't fall through to yt-dlp for smvd tunnel URLs; it can't handle them.
-                        if "smvd.xyz" in lower_u:
-                            raise Exception(f"Upstream stream returned HTTP {response.status_code}")
+            await _fetch_stream_to_file(url, temp_path, referer=referer, expect_audio=False)
+            media_ct = "video/mp4" if safe_filename.endswith(".mp4") else "application/octet-stream"
+            background_tasks.add_task(_cleanup_paths, [temp_path])
+            return FileResponse(path=temp_path, filename=safe_filename, media_type=media_ct, headers=expose)
         except Exception as direct_err:
-            print(f"Direct stream download notice (switching to yt-dlp): {direct_err}")
-            if "smvd.xyz" in lower_u:
-                # Fallback: if we have the original YouTube URL embedded in the fragment, download via yt-dlp.
-                frag = url.split("#", 1)[1] if "#" in url else ""
-                frag_params = urllib.parse.parse_qs(frag)
-                yt_src = (frag_params.get("yt") or [None])[0]
-                if yt_src:
-                    yt_src = urllib.parse.unquote(yt_src)
-                    print(f"Falling back to yt-dlp source: {yt_src}")
-                    url = yt_src
-                    lower_u = url.lower()
-                    is_direct_cdn = False
-                else:
-                    return JSONResponse(status_code=502, content={"success": False, "error": f"Download stream unavailable (upstream {str(direct_err)[:120]}). Please retry extraction."})
+            print(f"Direct non-YouTube video stream notice: {direct_err}")
+            _cleanup_paths([temp_path])
 
-    # 1b. YouTube audio: prefer RapidAPI direct audio tunnel (avoids yt-dlp bot detection/ffmpeg on cloud)
-    if is_audio and ("youtube.com" in lower_u or "youtu.be" in lower_u or "music.youtube.com" in lower_u):
+    # 2. YouTube video: download proxied video stream + audio stream and mux with sound via ffmpeg
+    ffmpeg_bin = _get_ffmpeg_binary()
+    if yt_src_for_video and ffmpeg_bin:
         try:
-            yt_audio = await extract_youtube_rapidapi(url)
-            if yt_audio and yt_audio.get("qualities"):
-                audio_q = next((q for q in yt_audio["qualities"] if q.get("resolution") == "Audio" or q.get("format") == "MP3"), None)
-                aurl = (audio_q or {}).get("url")
-                if aurl:
-                    fetch_url = aurl.split("#", 1)[0]
-                    async with httpx.AsyncClient(follow_redirects=True, timeout=60.0) as client:
-                        async with client.stream("GET", fetch_url, headers={"User-Agent": "Mozilla/5.0", "Accept": "*/*"}) as response:
-                            if response.status_code in [200, 206]:
-                                content_type = response.headers.get("content-type", "")
-                                if "smvd.xyz" in fetch_url.lower() and "json" in content_type.lower():
-                                    body = await response.aread()
-                                    raise Exception(f"Upstream tunnel error: {body[:120]!r}")
-                                with open(temp_path, "wb") as f:
-                                    async for chunk in response.aiter_bytes(chunk_size=65536):
-                                        f.write(chunk)
-                                if os.path.exists(temp_path) and os.path.getsize(temp_path) > 1024:
-                                    background_tasks.add_task(lambda: os.path.exists(temp_path) and os.remove(temp_path))
-                                    return FileResponse(path=temp_path, filename=safe_filename, media_type="audio/mpeg", headers={"Access-Control-Allow-Origin": "*"})
-                                raise Exception("Downloaded file was empty")
-        except Exception as yt_audio_err:
-            print(f"YouTube RapidAPI audio fallback notice: {yt_audio_err}")
+            prox_data = await extract_youtube_rapidapi(yt_src_for_video, proxied=True)
+            p_quals = (prox_data or {}).get("qualities", [])
+            v_quals = [q for q in p_quals if q.get("resolution") != "Audio" and q.get("format") != "MP3"]
+            a_quals = [q for q in p_quals if q.get("resolution") == "Audio" or q.get("format") == "MP3"]
 
-    # 2. Universal yt-dlp Download with FFmpeg MP3 Transcoding & Anti-Bot Bypass
+            # Prefer MP4 (h264/avc1) containers first so stream copy into .mp4 works cleanly
+            v_quals.sort(key=lambda q: 0 if q.get("format") == "MP4" else 1)
+            q_label = (quality or "").lower()
+            res_match = re.search(r'(\d{3,4})p', q_label)
+            ordered_vids = []
+            if res_match:
+                wanted_res = res_match.group(1) + "p"
+                ordered_vids = [v for v in v_quals if v.get("resolution") == wanted_res]
+            for v in v_quals:
+                if v not in ordered_vids:
+                    ordered_vids.append(v)
+
+            best_audio_url = ((a_quals[0].get("url") or "").split("#", 1)[0]) if a_quals else None
+
+            for v in ordered_vids[:2]:
+                v_url = (v.get("url") or "").split("#", 1)[0]
+                if not v_url:
+                    continue
+                v_part = f"{temp_path}.vsrc"
+                a_part = f"{temp_path}.asrc"
+                merged_mp4 = os.path.join(DOWNLOAD_DIR, f"{temp_id}_merged.mp4")
+                try:
+                    if best_audio_url:
+                        await asyncio.gather(
+                            _fetch_stream_to_file(v_url, v_part, referer=referer, expect_audio=False),
+                            _fetch_stream_to_file(best_audio_url, a_part, referer=referer, expect_audio=True),
+                        )
+                        def _mux():
+                            r1 = subprocess.run(
+                                [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", v_part, "-i", a_part, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", merged_mp4],
+                                capture_output=True, text=True, timeout=180
+                            )
+                            if r1.returncode == 0 and os.path.exists(merged_mp4) and os.path.getsize(merged_mp4) > 1024:
+                                return True
+                            print(f"ffmpeg stream-copy mux notice: {(r1.stderr or '')[:200]}")
+                            r2 = subprocess.run(
+                                [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", v_part, "-i", a_part, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", merged_mp4],
+                                capture_output=True, text=True, timeout=300
+                            )
+                            return r2.returncode == 0 and os.path.exists(merged_mp4) and os.path.getsize(merged_mp4) > 1024
+
+                        ok_mux = await asyncio.get_event_loop().run_in_executor(None, _mux)
+                        if ok_mux:
+                            out_mp4_name = safe_filename if safe_filename.endswith('.mp4') else (os.path.splitext(safe_filename)[0] + '.mp4')
+                            background_tasks.add_task(_cleanup_paths, [v_part, a_part, merged_mp4])
+                            return FileResponse(path=merged_mp4, filename=out_mp4_name, media_type="video/mp4", headers=expose)
+                    else:
+                        await _fetch_stream_to_file(v_url, v_part, referer=referer, expect_audio=False)
+                        background_tasks.add_task(_cleanup_paths, [v_part])
+                        return FileResponse(path=v_part, filename=safe_filename, media_type="video/mp4", headers=expose)
+                except Exception as mux_err:
+                    print(f"YouTube mux attempt notice: {mux_err}")
+                finally:
+                    _cleanup_paths([v_part, a_part])
+        except Exception as yt_v_err:
+            print(f"YouTube proxied video download notice: {yt_v_err}")
+
+    # 3. Universal yt-dlp fallback (also handles raw smvd direct links with no yt source)
     try:
         loop = asyncio.get_event_loop()
-        
-        if is_audio:
-            # For MP3: use outtmpl with %(ext)s so FFmpegExtractAudio generates genuine .mp3
-            out_base = os.path.join(DOWNLOAD_DIR, f"{temp_id}_audio")
-            raw_outtmpl = f"{out_base}.%(ext)s"
-            target_mp3 = f"{out_base}.mp3"
-
-            ydl_opts = {
-                'format': 'bestaudio/best',
-                'outtmpl': raw_outtmpl,
-                'postprocessors': [{
-                    'key': 'FFmpegExtractAudio',
-                    'preferredcodec': 'mp3',
-                    'preferredquality': bitrate,
-                }],
-                'quiet': True,
-                'no_warnings': True,
-                'nocheckcertificate': True,
-                'extractor_args': {
-                    'youtube': {
-                        'player_client': ['android', 'ios'],
-                    }
-                },
-                'http_headers': {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        target_url = yt_src_for_video or url.split("#", 1)[0]
+        video_ydl_opts = {
+            'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best',
+            'outtmpl': temp_path,
+            'quiet': True,
+            'no_warnings': True,
+            'nocheckcertificate': True,
+            'extractor_args': {
+                'youtube': {
+                    'player_client': ['android', 'ios', 'web_embedded'],
+                    'skip': ['dash', 'hls']
                 }
+            },
+            'http_headers': {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
             }
+        }
+        if ffmpeg_bin:
+            video_ydl_opts['ffmpeg_location'] = os.path.dirname(ffmpeg_bin)
+            video_ydl_opts['merge_output_format'] = 'mp4'
 
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                await loop.run_in_executor(None, lambda: ydl.download([url]))
+        def _run_ydl_video():
+            with yt_dlp.YoutubeDL(video_ydl_opts) as ydl:
+                ydl.download([target_url])
 
-            actual_path = target_mp3
-            if not os.path.exists(actual_path):
-                for ext in ['.mp3', '.m4a', '.webm', '.opus', '.ogg', '.wav']:
-                    candidate = f"{out_base}{ext}"
-                    if os.path.exists(candidate):
-                        actual_path = candidate
-                        break
+        await loop.run_in_executor(None, _run_ydl_video)
 
-            if not os.path.exists(actual_path):
-                raise Exception("Music track failed to download or transcode to MP3.")
+        actual_path = temp_path
+        if not os.path.exists(actual_path):
+            for ext in ['.mp4', '.mkv', '.webm']:
+                if os.path.exists(f"{temp_path}{ext}"):
+                    actual_path = f"{temp_path}{ext}"
+                    break
 
-            background_tasks.add_task(lambda: os.path.exists(actual_path) and os.remove(actual_path))
-            return FileResponse(path=actual_path, filename=safe_filename, media_type="audio/mpeg")
+        if not os.path.exists(actual_path):
+            raise Exception("File failed to download from source.")
 
-        else:
-            # Video download with anti-bot bypass
-            ydl_opts = {
-                'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
-                'outtmpl': temp_path,
-                'quiet': True,
-                'no_warnings': True,
-                'nocheckcertificate': True,
-                'extractor_args': {
-                    'youtube': {
-                        'player_client': ['android', 'ios', 'web_embedded'],
-                        'skip': ['dash', 'hls']
-                    }
-                },
-                'http_headers': {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                }
-            }
-
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                await loop.run_in_executor(None, lambda: ydl.download([url]))
-
-            actual_path = temp_path
-            if not os.path.exists(actual_path):
-                for ext in ['.mp4', '.mkv', '.webm']:
-                    if os.path.exists(f"{temp_path}{ext}"):
-                        actual_path = f"{temp_path}{ext}"
-                        break
-                        
-            if not os.path.exists(actual_path):
-                raise Exception("File failed to download from source.")
-
-            background_tasks.add_task(lambda: os.path.exists(actual_path) and os.remove(actual_path))
-            return FileResponse(path=actual_path, filename=safe_filename, media_type="video/mp4")
+        background_tasks.add_task(_cleanup_paths, [actual_path])
+        return FileResponse(path=actual_path, filename=safe_filename, media_type="video/mp4", headers=expose)
 
     except Exception as e:
-        print(f"Download media error: {e}")
-        return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
+        print(f"Download media error: {str(e)[:300]}")
+        return JSONResponse(
+            status_code=502,
+            content={"success": False, "error": "The download server couldn't fetch this video right now. Please try again shortly."}
+        )
 
 # =========================
 # MOVIE ENDPOINTS (MOVIEBOX + TMDB UNIVERSAL ENGINE)

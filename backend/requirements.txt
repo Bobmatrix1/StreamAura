@@ -2,6 +2,7 @@ fastapi
 uvicorn==0.30.6
 gunicorn
 yt-dlp
+imageio-ffmpeg
 httpx
 python-multipart
 spotipy

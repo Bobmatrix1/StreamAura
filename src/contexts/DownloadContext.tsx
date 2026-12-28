@@ -40,7 +40,7 @@ interface DownloadContextType {
   downloadAll: () => Promise<void>;
   cancelDownload: () => void;
   pauseDownload: () => void;
-  getMediaInfo: (url: string) => Promise<VideoInfo | MusicInfo | null>;
+  getMediaInfo: (url: string, mediaType?: 'music' | 'video') => Promise<VideoInfo | MusicInfo | null>;
   currentPreview: VideoInfo | MusicInfo | null;
   setCurrentPreview: (info: VideoInfo | MusicInfo | null) => void;
   isLoadingPreview: boolean;
@@ -129,7 +129,7 @@ export const DownloadProvider: React.FC<{ children: ReactNode }> = ({ children }
   /**
    * Fetch media info with full abort controller support
    */
-  const getMediaInfo = useCallback(async (url: string): Promise<VideoInfo | MusicInfo | null> => {
+  const getMediaInfo = useCallback(async (url: string, mediaType?: 'music' | 'video'): Promise<VideoInfo | MusicInfo | null> => {
     if (fetchAbortControllerRef.current) {
       fetchAbortControllerRef.current.abort();
     }
@@ -138,7 +138,7 @@ export const DownloadProvider: React.FC<{ children: ReactNode }> = ({ children }
     setIsLoadingPreview(true);
 
     try {
-      const result = await mediaApi.extractVideoInfo(url, controller.signal);
+      const result = await mediaApi.extractVideoInfo(url, controller.signal, mediaType);
       if (controller.signal.aborted) return null;
       if (result.success && result.data) return result.data;
       if (!result.cancelled) {
@@ -209,7 +209,24 @@ export const DownloadProvider: React.FC<{ children: ReactNode }> = ({ children }
         setCurrentDownloadProgress(0);
         return;
       }
-      if (!response.ok) throw new Error('The download server is currently busy. Please try again in 30 seconds.');
+      if (!response.ok) {
+        let friendlyMsg = 'The download failed on the source right now. Please try again in a moment.';
+        try {
+          const errBody = await response.json();
+          const rawMsg = String(errBody?.error || errBody?.detail || '').trim();
+          // Surface concise backend messages, never raw yt-dlp CLI help or huge URLs
+          if (rawMsg && rawMsg.length <= 180 && !rawMsg.includes('--') && !rawMsg.startsWith('ERROR:') && !rawMsg.includes('http')) {
+            friendlyMsg = rawMsg;
+          }
+        } catch {}
+        throw new Error(friendlyMsg);
+      }
+
+      const headerContentType = (response.headers.get('Content-Type') || '').toLowerCase();
+      if (headerContentType.includes('application/json')) {
+        const errBody = await response.json().catch(() => ({}));
+        throw new Error(errBody?.error || 'Download could not be completed. Please try again.');
+      }
 
       const reader = response.body?.getReader();
       const contentLength = +(response.headers.get('Content-Length') ?? 0);
@@ -230,11 +247,27 @@ export const DownloadProvider: React.FC<{ children: ReactNode }> = ({ children }
         }
       }
 
-      const blob = new Blob(chunks, { type: filename.endsWith('.mp3') ? 'audio/mpeg' : 'video/mp4' });
+      let saveName = filename;
+      let blobMime = headerContentType || (filename.endsWith('.mp3') ? 'audio/mpeg' : 'video/mp4');
+      const disposition = response.headers.get('Content-Disposition') || '';
+      const cdMatch = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
+      if (cdMatch && cdMatch[1]) {
+        try {
+          saveName = decodeURIComponent(cdMatch[1].trim());
+        } catch {
+          saveName = cdMatch[1].trim();
+        }
+      } else if (filename.endsWith('.mp3') && (headerContentType.includes('audio/mp4') || headerContentType.includes('video/mp4'))) {
+        saveName = filename.slice(0, -4) + '.m4a';
+      } else if (filename.endsWith('.mp3') && headerContentType.includes('webm')) {
+        saveName = filename.slice(0, -4) + '.webm';
+      }
+
+      const blob = new Blob(chunks, { type: blobMime });
       const blobUrl = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = blobUrl;
-      link.download = filename;
+      link.download = saveName;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

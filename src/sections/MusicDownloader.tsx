@@ -184,7 +184,7 @@ const MusicDownloader: React.FC = () => {
       e.preventDefault();
       setUrl(pastedText);
       activeUrlRef.current = pastedText;
-      const info = await getMediaInfo(pastedText);
+      const info = await getMediaInfo(pastedText, 'music');
       if (info && activeUrlRef.current === pastedText) {
         setCurrentPreview(info);
         showSuccess('Track detected successfully!');
@@ -200,7 +200,7 @@ const MusicDownloader: React.FC = () => {
         if (text && (text.includes('http://') || text.includes('https://') || text.includes('www.'))) {
           setUrl(text);
           activeUrlRef.current = text;
-          const info = await getMediaInfo(text);
+          const info = await getMediaInfo(text, 'music');
           if (info && activeUrlRef.current === text) {
             setCurrentPreview(info);
             showSuccess('Link pasted and track detected!');
@@ -224,7 +224,7 @@ const MusicDownloader: React.FC = () => {
         return;
       }
       activeUrlRef.current = targetUrl;
-      const info = await getMediaInfo(targetUrl);
+      const info = await getMediaInfo(targetUrl, 'music');
       if (info && activeUrlRef.current === targetUrl) {
         setCurrentPreview(info);
       }
@@ -250,7 +250,7 @@ const MusicDownloader: React.FC = () => {
       setUrl(link);
       activeUrlRef.current = link;
       (async () => {
-        const info = await getMediaInfo(link);
+        const info = await getMediaInfo(link, 'music');
         if (info && activeUrlRef.current === link) {
           setCurrentPreview(info);
         }
