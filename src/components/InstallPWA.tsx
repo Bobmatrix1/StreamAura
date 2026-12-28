@@ -132,6 +132,8 @@ const InstallPWA: React.FC = () => {
 
       if (shouldAutoShow) {
         const timer = setTimeout(() => {
+          // Avoid stacking the PWA banner over the cookie consent banner on first visit
+          if (!localStorage.getItem('streamaura_cookie_consent')) return;
           setShowFloatingBanner(true);
         }, 3500);
         return () => {
@@ -207,7 +209,7 @@ const InstallPWA: React.FC = () => {
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: 80, opacity: 0, scale: 0.95 }}
             transition={{ type: 'spring', damping: 25, stiffness: 280 }}
-            className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 z-[200] max-w-sm pointer-events-auto"
+            className="fixed bottom-[calc(5.4rem+max(env(safe-area-inset-bottom),0.9rem))] left-3 right-3 mx-auto md:left-auto md:right-6 md:mx-0 md:bottom-6 w-auto max-w-sm z-[1050] pointer-events-auto"
           >
             <div className="glass-card p-4 rounded-3xl bg-zinc-950/95 border border-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.8)] backdrop-blur-2xl relative overflow-hidden group">
               {/* Animated Glow */}
@@ -262,7 +264,7 @@ const InstallPWA: React.FC = () => {
       {/* 2. COMPREHENSIVE INTERACTIVE INSTALL MODAL */}
       <AnimatePresence>
         {showInstallModal && (
-          <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[9000] flex items-center justify-center p-4">
             {/* Backdrop */}
             <motion.div
               initial={{ opacity: 0 }}
@@ -278,7 +280,7 @@ const InstallPWA: React.FC = () => {
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.92, opacity: 0, y: 20 }}
               transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-              className="relative w-full max-w-md glass-card rounded-3xl bg-zinc-950/95 border border-white/15 p-6 shadow-2xl overflow-hidden z-10"
+              className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto glass-card rounded-3xl bg-zinc-950/95 border border-white/15 p-6 shadow-2xl z-10"
             >
               {/* Glow Accent */}
               <div className="absolute top-0 right-0 w-64 h-64 bg-primary/20 rounded-full blur-[90px] pointer-events-none" />
