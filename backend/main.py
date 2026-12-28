@@ -2193,6 +2193,12 @@ async def extract_info(request: ExtractRequest):
             status_code=504,
             content={"success": False, "error": "This link is taking too long to process right now. Please try again in a moment."},
         )
+    except Exception as e:
+        traceback.print_exc()
+        return JSONResponse(
+            status_code=500,
+            content={"success": False, "error": f"Could not extract this link: {str(e)[:160]}"},
+        )
 
 async def _extract_info_impl(request: ExtractRequest):
     raw_url = request.url.strip()
@@ -2308,11 +2314,11 @@ async def _extract_info_impl(request: ExtractRequest):
     smvd_status = "Skipped"
     if media_type == "video" or platform in ["YouTube", "YouTube Music"]:
         if os.getenv("SMVD_API_URL"):
-            smvd_data, smvd_status_code, smvd_error = await try_smvd_api(url, platform)
+            smvd_data, smvd_status_code = await try_smvd_api(url, platform)
             if smvd_data:
                 print(f"SMVD API Success for {platform}")
                 return {"success": True, "data": smvd_data}
-            smvd_status = f"Failed (HTTP {smvd_status_code}: {smvd_error})" if smvd_status_code else f"Timeout ({smvd_error})"
+            smvd_status = f"Failed (HTTP {smvd_status_code})" if smvd_status_code else "No response"
 
     # 3. Precision Music Fallback (Never search SoundCloud for Spotify/Apple/Deezer tracks)
     if media_type == "music":
