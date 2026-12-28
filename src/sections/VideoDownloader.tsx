@@ -220,6 +220,43 @@ const VideoDownloader: React.FC = () => {
     inputRef.current?.focus();
   };
 
+  // Quick-link prefill from Home page (supports both fresh mount and keep-alive)
+  useEffect(() => {
+    const applyQuickLink = (rawLink: string) => {
+      const link = (rawLink || '').trim();
+      if (!link || activeUrlRef.current === link) return;
+      setUrl(link);
+      activeUrlRef.current = link;
+      (async () => {
+        const info = await getMediaInfo(link);
+        if (info && activeUrlRef.current === link) {
+          setCurrentPreview(info);
+        }
+      })();
+    };
+
+    try {
+      const raw = sessionStorage.getItem('aura_quick_link');
+      if (raw) {
+        sessionStorage.removeItem('aura_quick_link');
+        const parsed = JSON.parse(raw);
+        if (parsed?.url && (!parsed.target || parsed.target === 'video')) {
+          applyQuickLink(parsed.url);
+        }
+      }
+    } catch {}
+
+    const onQuickLink = (e: Event) => {
+      try { sessionStorage.removeItem('aura_quick_link'); } catch {}
+      const detail = (e as CustomEvent).detail;
+      if (detail?.url && (!detail.target || detail.target === 'video')) {
+        applyQuickLink(detail.url);
+      }
+    };
+    window.addEventListener('aura_quick_link', onQuickLink);
+    return () => window.removeEventListener('aura_quick_link', onQuickLink);
+  }, [getMediaInfo, setCurrentPreview]);
+
   const handleQualitySelect = (quality: VideoQuality) => {
     setSelectedQuality(quality);
   };

@@ -1,23 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { 
-  Zap, 
-  Shield, 
-  Globe, 
-  Tv, 
-  Wallet, 
-  Share2, 
-  Play, 
-  ArrowRight, 
-  Music, 
-  Film, 
-  Award, 
+import {
+  Zap,
+  Shield,
+  Tv,
+  Wallet,
+  Gift,
+  ArrowRight,
+  ArrowUpRight,
+  Music,
+  Film,
   Gamepad2,
-  ChevronRight
+  Link2,
+  Download,
+  Clipboard,
+  Layers,
+  History,
+  Users,
+  Play,
 } from 'lucide-react';
-import { Card } from '../components/ui/card';
-import { Button } from '../components/ui/button';
-import { Badge } from '../components/ui/badge';
 import { useAuth } from '../contexts/AuthContext';
 import type { ViewType } from '../types';
 import { collection, query, where, getDocs } from 'firebase/firestore';
@@ -28,43 +29,21 @@ interface HomeProps {
   onNavigate: (view: ViewType) => void;
 }
 
+const ROTATING_WORDS = ['movies.', 'videos.', 'music.', 'memories.'];
+
 const Home: React.FC<HomeProps> = ({ onNavigate }) => {
-  const { isAuthenticated } = useAuth();
+  const { user, isAuthenticated, openAuthModal } = useAuth();
   const [partners, setPartners] = useState<any[]>([]);
-
-  // Typewriter Logic
-  const [typeText, setTypeText] = useState('Download');
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [loopNum, setLoopNum] = useState(0);
-  const [typingSpeed, setTypingSpeed] = useState(150);
-
-  const words = ['Download', 'Stream'];
+  const [wordIndex, setWordIndex] = useState(0);
+  const [quickUrl, setQuickUrl] = useState('');
+  const [quickMode, setQuickMode] = useState<'video' | 'music'>('video');
 
   useEffect(() => {
-    const handleType = () => {
-      const i = loopNum % words.length;
-      const fullWord = words[i];
-
-      if (isDeleting) {
-        setTypeText(fullWord.substring(0, typeText.length - 1));
-        setTypingSpeed(80);
-      } else {
-        setTypeText(fullWord.substring(0, typeText.length + 1));
-        setTypingSpeed(150);
-      }
-
-      if (!isDeleting && typeText === fullWord) {
-        setTimeout(() => setIsDeleting(true), 2000);
-      } else if (isDeleting && typeText === '') {
-        setIsDeleting(false);
-        setLoopNum(loopNum + 1);
-        setTypingSpeed(500);
-      }
-    };
-
-    const timer = setTimeout(handleType, typingSpeed);
-    return () => clearTimeout(timer);
-  }, [typeText, isDeleting, loopNum, typingSpeed]);
+    const timer = setInterval(() => {
+      setWordIndex(prev => (prev + 1) % ROTATING_WORDS.length);
+    }, 2800);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const fetchPartners = async () => {
@@ -75,321 +54,543 @@ const Home: React.FC<HomeProps> = ({ onNavigate }) => {
         const partnerData = querySnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
         setPartners(partnerData);
       } catch (err) {
-        console.error("Error fetching partners:", err);
+        console.error('Error fetching partners:', err);
       }
     };
     fetchPartners();
   }, []);
 
-  const features = [
-    {
-      id: 'video' as ViewType,
-      title: 'Video Downloader',
-      desc: 'Save videos from your favorite social platforms in stunning 4K and 1080p quality. Supporting over 100+ sites.',
-      icon: Film,
-      color: 'blue',
-      badge: 'PRO'
-    },
-    {
-      id: 'music' as ViewType,
-      title: 'Music Extraction',
-      desc: 'Convert any video or audio link into high bitrate MP3 or FLAC. Perfect for building your offline music library.',
-      icon: Music,
-      color: 'fuchsia',
-      badge: 'FAST'
-    },
-    {
-      id: 'cinema' as ViewType,
-      title: 'Virtual Cinema',
-      desc: 'Host or join live watch parties. Synchronized playback with real time voice and video chat for ultimate fun.',
-      icon: Tv,
-      color: 'rose',
-      badge: 'LIVE'
-    },
-    {
-      id: 'games' as ViewType,
-      title: 'Split or Steal',
-      desc: 'Test your luck and loyalty in our high stakes social game. Compete for cash prizes in our real time high fidelity arena.',
-      icon: Gamepad2,
-      color: 'yellow',
-      badge: 'NEW'
-    },
-    {
-      id: 'wallet' as ViewType,
-      title: 'Digital Wallet',
-      desc: 'Manage your funds securely with Paystack. Buy movie tickets, snacks, and earn rewards effortlessly.',
-      icon: Wallet,
-      color: 'emerald',
-      badge: 'SECURE'
+  const handleQuickUrlChange = (value: string) => {
+    setQuickUrl(value);
+    if (/spotify\.com|music\.apple\.com|deezer\.com|soundcloud\.com/i.test(value)) {
+      setQuickMode('music');
+    } else if (value.trim()) {
+      setQuickMode('video');
     }
+  };
+
+  const handleQuickSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const link = quickUrl.trim();
+    if (!link) {
+      onNavigate(quickMode);
+      return;
+    }
+    try {
+      sessionStorage.setItem('aura_quick_link', JSON.stringify({ url: link, target: quickMode }));
+    } catch {}
+    onNavigate(quickMode);
+    setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('aura_quick_link', { detail: { url: link, target: quickMode } }));
+    }, 60);
+    setQuickUrl('');
+  };
+
+  const handleClipboardPaste = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) handleQuickUrlChange(text.trim());
+    } catch {
+      // Clipboard permission not granted — user can paste manually
+    }
+  };
+
+  const firstName = user?.displayName ? user.displayName.split(' ')[0] : null;
+
+  // Order matters: Movies FIRST, then Video Downloader
+  const features: Array<{
+    id: ViewType;
+    title: string;
+    desc: string;
+    icon: React.ElementType;
+    tags: string[];
+    featured?: boolean;
+    iconBox: string;
+    glow: string;
+    accentText: string;
+  }> = [
+    {
+      id: 'movie',
+      title: 'Movies & Series',
+      desc: 'Browse a massive catalog of blockbusters and series. Watch solo, host a free live room with friends, or download straight to your device.',
+      icon: Film,
+      tags: ['Watch Solo', 'Watch with Friends', 'Direct Download'],
+      featured: true,
+      iconBox: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20',
+      glow: 'from-cyan-500/[0.12] via-sky-500/[0.04] to-transparent',
+      accentText: 'text-cyan-400',
+    },
+    {
+      id: 'video',
+      title: 'Video Downloader',
+      desc: 'Save videos from TikTok, YouTube, Instagram, Facebook, X and 100+ platforms in crisp 4K or 1080p.',
+      icon: Download,
+      tags: ['Up to 4K', 'MP4 & HD', '100+ Sites'],
+      iconBox: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
+      glow: 'from-blue-500/[0.1] to-transparent',
+      accentText: 'text-blue-400',
+    },
+    {
+      id: 'music',
+      title: 'Music Downloader',
+      desc: 'Extract high-bitrate MP3 or lossless audio from videos, Spotify, Apple Music and more.',
+      icon: Music,
+      tags: ['MP3 320kbps', 'FLAC', 'Playlists'],
+      iconBox: 'bg-fuchsia-500/10 text-fuchsia-400 border-fuchsia-500/20',
+      glow: 'from-fuchsia-500/[0.1] to-transparent',
+      accentText: 'text-fuchsia-400',
+    },
+    {
+      id: 'cinema',
+      title: 'Virtual Cinema',
+      desc: 'Host live watch parties with perfectly synced playback, real-time chat, voice and camera rooms.',
+      icon: Tv,
+      tags: ['Live Sync', 'Free Rooms', 'Group Voice'],
+      iconBox: 'bg-rose-500/10 text-rose-400 border-rose-500/20',
+      glow: 'from-rose-500/[0.1] to-transparent',
+      accentText: 'text-rose-400',
+    },
+    {
+      id: 'games',
+      title: 'Split or Steal',
+      desc: 'Enter the live arena, test your instincts and compete with other players for real cash prizes.',
+      icon: Gamepad2,
+      tags: ['Live Arena', 'Cash Prizes'],
+      iconBox: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
+      glow: 'from-amber-500/[0.1] to-transparent',
+      accentText: 'text-amber-400',
+    },
+    {
+      id: 'wallet',
+      title: 'Wallet & Rewards',
+      desc: 'Manage your balance securely with Paystack, buy tickets, withdraw earnings and track bonuses.',
+      icon: Wallet,
+      tags: ['Paystack Secured', 'Instant Payout'],
+      iconBox: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+      glow: 'from-emerald-500/[0.1] to-transparent',
+      accentText: 'text-emerald-400',
+    },
+  ];
+
+  const quickTools = [
+    {
+      id: 'bulk' as ViewType,
+      title: 'Bulk Downloader',
+      desc: 'Save entire playlists and dozens of links at once.',
+      icon: Layers,
+      color: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20',
+    },
+    {
+      id: 'referral' as ViewType,
+      title: 'Refer & Earn',
+      desc: 'Invite friends and earn rewards on every signup.',
+      icon: Gift,
+      color: 'bg-orange-500/10 text-orange-400 border-orange-500/20',
+    },
+    {
+      id: 'history' as ViewType,
+      title: 'Download History',
+      desc: 'Revisit and re-download files you saved earlier.',
+      icon: History,
+      color: 'bg-sky-500/10 text-sky-400 border-sky-500/20',
+    },
   ];
 
   return (
-    <div className="space-y-24 pb-32">
-      {/* Hero Section */}
-      <section className="relative min-h-[80vh] flex flex-col items-center justify-center text-center px-4 overflow-hidden">
-        {/* Background Decorative Elements */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120%] h-[120%] -z-10 opacity-30 pointer-events-none">
-           <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-blue-600 rounded-full blur-[120px] animate-pulse" />
-           <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-purple-600 rounded-full blur-[120px] animate-pulse delay-1000" />
-           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] border border-white/5 rounded-full rotate-45" />
-           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] border border-white/10 rounded-full -rotate-12" />
+    <div className="space-y-10 sm:space-y-14 pb-24 max-w-7xl mx-auto px-3 sm:px-6 pt-2 sm:pt-4">
+
+      {/* HERO + QUICK LINK BAR */}
+      <section className="relative rounded-[28px] sm:rounded-[32px] border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0a0f1c] overflow-hidden shadow-sm">
+        {/* Static ambient gradients — no heavy animated blur */}
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_80%_at_0%_0%,rgba(6,182,212,0.10),transparent_65%),radial-gradient(ellipse_60%_70%_at_100%_100%,rgba(139,92,246,0.09),transparent_65%)]" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/30 to-transparent" />
+
+        <div className="relative p-5 sm:p-8 lg:p-12">
+          <div className="grid lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+            {/* Left: Copy + Quick Link Downloader */}
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.45 }}
+              className="lg:col-span-7 space-y-6"
+            >
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-cyan-500/[0.08] border border-cyan-500/20 text-cyan-500 dark:text-cyan-300 text-[11px] font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
+                <span>{isAuthenticated && firstName ? `Welcome back, ${firstName}` : 'All-in-one media & cinema hub'}</span>
+              </div>
+
+              <div className="space-y-3.5">
+                <h1 className="text-[34px] sm:text-5xl lg:text-[56px] font-bold tracking-[-0.04em] leading-[1.05] text-slate-900 dark:text-white">
+                  Download &amp; stream
+                  <br />
+                  <span className="relative inline-grid overflow-hidden align-bottom text-cyan-500 dark:text-cyan-400 pb-1">
+                    {ROTATING_WORDS.map((word, i) => (
+                      <span
+                        key={word}
+                        aria-hidden={i !== wordIndex}
+                        className={`col-start-1 row-start-1 transition-all duration-500 ease-out ${
+                          i === wordIndex
+                            ? 'opacity-100 translate-y-0'
+                            : 'opacity-0 translate-y-full pointer-events-none'
+                        }`}
+                      >
+                        {word}
+                      </span>
+                    ))}
+                  </span>
+                </h1>
+                <p className="text-sm sm:text-[15px] text-slate-600 dark:text-white/55 leading-relaxed max-w-xl">
+                  Paste a link to save it instantly, discover movies and series, or start a free watch party with friends — all in one place.
+                </p>
+              </div>
+
+              {/* Quick Link Bar */}
+              <form onSubmit={handleQuickSubmit} className="space-y-2.5 max-w-xl">
+                <div className="p-1.5 sm:p-2 rounded-2xl bg-slate-100/90 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 focus-within:border-cyan-500/50 dark:focus-within:border-cyan-400/40 focus-within:bg-white dark:focus-within:bg-white/[0.06] transition-all shadow-sm">
+                  {/* Mode switch */}
+                  <div className="flex items-center justify-between px-1.5 pt-1 pb-2">
+                    <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-200/60 dark:bg-black/25">
+                      <button
+                        type="button"
+                        onClick={() => setQuickMode('video')}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                          quickMode === 'video'
+                            ? 'bg-white dark:bg-white/10 text-slate-900 dark:text-white shadow-sm'
+                            : 'text-slate-500 dark:text-white/45 hover:text-slate-700 dark:hover:text-white/70'
+                        }`}
+                      >
+                        <Film className="w-3 h-3" /> Video
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setQuickMode('music')}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                          quickMode === 'music'
+                            ? 'bg-white dark:bg-white/10 text-slate-900 dark:text-white shadow-sm'
+                            : 'text-slate-500 dark:text-white/45 hover:text-slate-700 dark:hover:text-white/70'
+                        }`}
+                      >
+                        <Music className="w-3 h-3" /> MP3 Audio
+                      </button>
+                    </div>
+                    <span className="hidden sm:inline text-[10px] font-medium text-slate-400 dark:text-white/30 pr-1">No watermark · HD quality</span>
+                  </div>
+
+                  {/* Input row */}
+                  <div className="flex items-center gap-2 bg-white dark:bg-[#0d1324] rounded-xl border border-slate-200/80 dark:border-white/[0.06] p-1.5 pl-3">
+                    <Link2 className="w-4 h-4 text-slate-400 dark:text-white/35 shrink-0" />
+                    <input
+                      type="url"
+                      value={quickUrl}
+                      onChange={(e) => handleQuickUrlChange(e.target.value)}
+                      placeholder={quickMode === 'music' ? 'Paste Spotify, Apple Music or video link…' : 'Paste TikTok, YouTube, Instagram link…'}
+                      className="flex-1 min-w-0 bg-transparent text-[13px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 outline-none h-9"
+                      aria-label="Paste media link"
+                    />
+                    {quickUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setQuickUrl('')}
+                        className="text-[11px] font-medium text-slate-400 hover:text-slate-600 dark:text-white/40 dark:hover:text-white px-1.5 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleClipboardPaste}
+                      title="Paste from clipboard"
+                      className="h-9 w-9 rounded-lg bg-slate-100 dark:bg-white/[0.05] hover:bg-slate-200 dark:hover:bg-white/10 text-slate-600 dark:text-white/65 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                    >
+                      <Clipboard className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="submit"
+                      className="h-9 px-4 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-950 hover:opacity-90 active:scale-[0.98] text-xs font-bold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer"
+                    >
+                      <span>{quickUrl.trim() ? 'Go' : 'Open'}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-slate-500 dark:text-white/35">
+                  <span className="font-medium text-slate-600 dark:text-white/45">Works with:</span>
+                  <span>TikTok</span>
+                  <span className="text-white/15">·</span>
+                  <span>YouTube</span>
+                  <span className="text-white/15">·</span>
+                  <span>Instagram</span>
+                  <span className="text-white/15">·</span>
+                  <span>Spotify</span>
+                  <span className="text-white/15">·</span>
+                  <span>Facebook</span>
+                  <span className="text-white/15">·</span>
+                  <span>+100 more</span>
+                </div>
+              </form>
+            </motion.div>
+
+            {/* Right: Featured Movies Showcase Card (Movies first!) */}
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.45, delay: 0.08 }}
+              className="lg:col-span-5"
+            >
+              <div
+                onClick={() => onNavigate('movie')}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => e.key === 'Enter' && onNavigate('movie')}
+                className="group relative rounded-3xl bg-gradient-to-br from-[#111a33] via-[#0d1529] to-[#160f2b] border border-white/10 p-5 sm:p-6 cursor-pointer overflow-hidden shadow-xl shadow-black/20 hover:border-cyan-400/35 transition-all duration-300"
+              >
+                {/* Subtle top-right glow */}
+                <div className="pointer-events-none absolute -top-20 -right-16 w-48 h-48 rounded-full bg-cyan-500/15 blur-3xl group-hover:bg-cyan-500/25 transition-colors" />
+
+                <div className="relative flex items-center justify-between">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/25 text-cyan-300 text-[10px] font-bold uppercase tracking-wider">
+                    <Film className="w-3 h-3" /> Featured
+                  </div>
+                  <div className="w-8 h-8 rounded-full bg-white/[0.06] group-hover:bg-white/15 flex items-center justify-center text-white/70 group-hover:text-white transition-all">
+                    <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                  </div>
+                </div>
+
+                {/* Stylized poster strip */}
+                <div className="relative mt-5 grid grid-cols-3 gap-2.5">
+                  {[
+                    { label: 'Cinema', from: 'from-cyan-500/40 to-blue-900/60', badge: '4K', h: 'h-32 sm:h-36' },
+                    { label: 'Premiere', from: 'from-purple-500/40 to-indigo-900/60', badge: 'HD', h: 'h-36 sm:h-40 -mt-2' },
+                    { label: 'Nollywood', from: 'from-rose-500/35 to-slate-900/70', badge: 'New', h: 'h-32 sm:h-36' },
+                  ].map((card, i) => (
+                    <div
+                      key={card.label}
+                      className={`${card.h} rounded-xl bg-gradient-to-br ${card.from} border border-white/10 p-2.5 flex flex-col justify-between shadow-lg group-hover:-translate-y-1 transition-transform duration-300`}
+                      style={{ transitionDelay: `${i * 40}ms` }}
+                    >
+                      <span className="self-start px-1.5 py-0.5 rounded bg-black/40 text-[8px] font-bold text-white/85">{card.badge}</span>
+                      <div>
+                        <Play className="w-4 h-4 text-white/80 fill-current mb-1.5" />
+                        <p className="text-[10px] font-bold text-white leading-tight">{card.label}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="relative mt-5">
+                  <h3 className="text-lg font-bold text-white tracking-tight">Movies &amp; Series Hub</h3>
+                  <p className="text-xs text-white/50 mt-1 leading-relaxed">
+                    Watch solo, stream with friends in a free cinema room, or download.
+                  </p>
+                  <div className="mt-3.5 flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
+                    <span>Browse movies</span>
+                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+
+          {/* Bottom stat strip — readable, quiet */}
+          <div className="relative mt-8 pt-6 border-t border-slate-200/80 dark:border-white/[0.06] grid grid-cols-3 sm:grid-cols-4 gap-4">
+            {[
+              { value: '100+', label: 'Supported platforms' },
+              { value: '4K UHD', label: 'Video resolution' },
+              { value: '320kbps', label: 'MP3 bitrate' },
+              { value: 'Free', label: 'Public cinema rooms', hideMobile: true },
+            ].map(stat => (
+              <div key={stat.label} className={stat.hideMobile ? 'hidden sm:block' : ''}>
+                <p className="text-base sm:text-xl font-bold text-slate-900 dark:text-white tracking-tight">{stat.value}</p>
+                <p className="text-[11px] text-slate-500 dark:text-white/40 mt-0.5">{stat.label}</p>
+              </div>
+            ))}
+          </div>
         </div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8 }}
-          className="space-y-8 max-w-4xl"
-        >
-          <div className="text-[10px] font-black uppercase tracking-[0.3em] text-white/70">
-            The Future of Media is Here
-          </div>
-
-          <div className="space-y-4">
-            <h1 className="text-6xl md:text-8xl font-black tracking-tighter uppercase leading-[0.9]">
-              {typeText} <span className="gradient-text">Anything.</span><br />
-              Feel the <span className="gradient-text">Aura.</span>
-            </h1>
-            <p className="text-xl md:text-2xl text-muted-foreground font-medium max-w-2xl mx-auto leading-relaxed">
-              Experience the ultimate all in one media powerhouse. High speed downloads, immersive virtual cinemas, and social rewards.
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
-            <Button 
-              onClick={() => onNavigate('video')}
-              className="h-14 px-10 rounded-2xl gradient-bg text-sm font-black uppercase tracking-widest shadow-2xl shadow-primary/25 hover:scale-105 transition-all group"
-            >
-              Start Downloading
-              <ArrowRight className="ml-2 w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </Button>
-            <Button 
-              variant="outline"
-              onClick={() => onNavigate('cinema')}
-              className="h-14 px-10 rounded-2xl border-white/10 bg-white/5 text-sm font-black uppercase tracking-widest hover:bg-white/10"
-            >
-              Explore Cinema
-              <Play className="ml-2 w-4 h-4 fill-current" />
-            </Button>
-          </div>
-
-          <div className="flex items-center justify-center gap-8 pt-8 opacity-40">
-             <div className="flex flex-col items-center gap-1">
-                <span className="text-2xl font-black text-white">100+</span>
-                <span className="text-[8px] font-black uppercase tracking-widest">Platforms</span>
-             </div>
-             <div className="h-8 w-[1px] bg-white/20" />
-             <div className="flex flex-col items-center gap-1">
-                <span className="text-2xl font-black text-white">4K</span>
-                <span className="text-[8px] font-black uppercase tracking-widest">Quality</span>
-             </div>
-             <div className="h-8 w-[1px] bg-white/20" />
-             <div className="flex flex-col items-center gap-1">
-                <span className="text-2xl font-black text-white">FREE</span>
-                <span className="text-[8px] font-black uppercase tracking-widest">Access</span>
-             </div>
-          </div>
-        </motion.div>
       </section>
 
-      {/* App Explorer (Page Explanations) */}
-      <section className="max-w-7xl mx-auto px-4 space-y-12">
-        <div className="text-center space-y-2">
-          <h2 className="text-4xl font-black uppercase tracking-tight text-white">Explore the Ecosystem</h2>
-          <p className="text-muted-foreground font-medium uppercase tracking-[0.2em] text-xs">Everything you need to master your media</p>
+      {/* EXPLORE — MOVIES FIRST, THEN VIDEO DOWNLOADER */}
+      <section className="space-y-5 sm:space-y-6">
+        <div className="flex items-end justify-between gap-4 px-1">
+          <div>
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Everything you can do</h2>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-white/45 mt-1">Pick a tool or jump straight into a movie.</p>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
-          {features.map((feature, i) => {
-            const themeClasses: Record<string, string> = {
-              blue: 'bg-blue-500/10 border-blue-500/20 text-blue-500 group-hover:!bg-blue-600 group-hover:!text-white group-hover:border-blue-400 group-hover:shadow-[0_0_30px_rgba(37,99,235,0.5)]',
-              fuchsia: 'bg-fuchsia-500/10 border-fuchsia-500/20 text-fuchsia-500 group-hover:!bg-fuchsia-600 group-hover:!text-white group-hover:border-fuchsia-400 group-hover:shadow-[0_0_30px_rgba(192,38,211,0.5)]',
-              rose: 'bg-rose-500/10 border-rose-500/20 text-rose-500 group-hover:!bg-rose-600 group-hover:!text-white group-hover:border-rose-400 group-hover:shadow-[0_0_30px_rgba(244,63,94,0.5)]',
-              yellow: 'bg-yellow-500/10 border-yellow-500/20 text-yellow-500 group-hover:!bg-yellow-500 group-hover:!text-black group-hover:border-yellow-400 group-hover:shadow-[0_0_30px_rgba(234,179,8,0.5)]',
-              emerald: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500 group-hover:!bg-emerald-600 group-hover:!text-white group-hover:border-emerald-400 group-hover:shadow-[0_0_30px_rgba(16,185,129,0.5)]'
-            };
-
-            const activeTheme = themeClasses[feature.color] || themeClasses.blue;
-
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+          {features.map((feature, idx) => {
+            const Icon = feature.icon;
             return (
               <motion.div
                 key={feature.id}
-                initial={{ opacity: 0, y: 20 }}
+                initial={{ opacity: 0, y: 14 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: i * 0.1 }}
+                viewport={{ once: true, margin: '-30px' }}
+                transition={{ duration: 0.35, delay: (idx % 3) * 0.05 }}
+                onClick={() => onNavigate(feature.id)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => e.key === 'Enter' && onNavigate(feature.id)}
+                className={`group relative rounded-3xl p-5 sm:p-6 cursor-pointer overflow-hidden bg-white dark:bg-[#0d1322] border transition-all duration-300 select-none ${
+                  feature.featured
+                    ? 'sm:col-span-2 lg:col-span-1 border-cyan-500/30 hover:border-cyan-400/60 shadow-[0_0_40px_-16px_rgba(6,182,212,0.35)]'
+                    : 'border-slate-200/80 dark:border-white/[0.07] hover:border-slate-300 dark:hover:border-white/[0.16] hover:-translate-y-0.5'
+                }`}
               >
-                <Card 
-                  className="p-8 h-full glass-card border-white/5 hover:border-white/20 transition-all duration-500 group flex flex-col justify-between cursor-pointer" 
-                  onClick={() => onNavigate(feature.id)}
-                >
-                  <div className="space-y-6">
-                    <div className={`w-14 h-14 rounded-2xl flex items-center justify-center border group-hover:scale-110 transition-transform ${
-                      feature.color === 'blue' ? 'bg-blue-500/10 border-blue-500/20 group-hover:border-blue-400/50' :
-                      feature.color === 'fuchsia' ? 'bg-fuchsia-500/10 border-fuchsia-500/20 group-hover:border-fuchsia-400/50' :
-                      feature.color === 'rose' ? 'bg-rose-500/10 border-rose-500/20 group-hover:border-rose-400/50' :
-                      feature.color === 'yellow' ? 'bg-yellow-500/10 border-yellow-500/20 group-hover:border-yellow-400/50' :
-                      'bg-emerald-500/10 border-emerald-500/20 group-hover:border-emerald-400/50'
-                    }`}>
-                      <feature.icon className={`w-7 h-7 transition-colors ${
-                        feature.color === 'blue' ? 'text-blue-500 group-hover:text-blue-300' :
-                        feature.color === 'fuchsia' ? 'text-fuchsia-500 group-hover:text-fuchsia-300' :
-                        feature.color === 'rose' ? 'text-rose-500 group-hover:text-rose-300' :
-                        feature.color === 'yellow' ? 'text-yellow-500 group-hover:text-yellow-300' :
-                        'text-emerald-500 group-hover:text-emerald-300'
-                      }`} />
+                {/* Subtle hover wash */}
+                <div className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${feature.glow} opacity-0 group-hover:opacity-100 transition-opacity duration-300`} />
+
+                <div className="relative flex flex-col h-full">
+                  <div className="flex items-start justify-between">
+                    <div className={`w-11 h-11 rounded-2xl border flex items-center justify-center ${feature.iconBox}`}>
+                      <Icon className="w-5 h-5" strokeWidth={2} />
                     </div>
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-lg font-black uppercase tracking-tight text-white group-hover:text-white transition-colors">{feature.title}</h3>
-                        <Badge variant="outline" className={`text-[8px] font-black transition-colors ${
-                          feature.color === 'blue' ? 'bg-blue-500/10 text-blue-500 border-blue-500/30 group-hover:!bg-blue-400/20 group-hover:!text-white' :
-                          feature.color === 'fuchsia' ? 'bg-fuchsia-500/10 text-fuchsia-500 border-fuchsia-500/30 group-hover:!bg-fuchsia-400/20 group-hover:!text-white' :
-                          feature.color === 'rose' ? 'bg-rose-500/10 text-rose-500 border-rose-500/30 group-hover:!bg-rose-400/20 group-hover:!text-white' :
-                          feature.color === 'yellow' ? 'bg-yellow-500/10 text-yellow-500 border-yellow-500/30 group-hover:!bg-yellow-500 group-hover:!text-black' :
-                          'bg-emerald-500/10 text-emerald-500 border-emerald-500/30 group-hover:!bg-emerald-400/20 group-hover:!text-white'
-                        }`}>{feature.badge}</Badge>
-                      </div>
-                      <p className="text-xs text-muted-foreground leading-relaxed font-medium group-hover:text-white/80 transition-colors">
-                        {feature.desc}
-                      </p>
+                    <div className="flex items-center gap-2">
+                      {feature.featured && (
+                        <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 text-[10px] font-semibold">Popular</span>
+                      )}
+                      <ArrowUpRight className="w-4 h-4 text-slate-300 dark:text-white/25 group-hover:text-slate-700 dark:group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
                     </div>
                   </div>
-                  <div className={`mt-8 w-full flex items-center justify-between h-12 px-5 rounded-2xl border text-[10px] font-black uppercase tracking-widest transition-all duration-300 ${activeTheme}`}>
-                    Go to {feature.title}
-                    <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+
+                  <div className="mt-4 flex-1">
+                    <h3 className="text-[16px] font-semibold text-slate-900 dark:text-white tracking-tight">{feature.title}</h3>
+                    <p className="text-xs sm:text-[13px] text-slate-500 dark:text-white/45 leading-relaxed mt-1.5">
+                      {feature.desc}
+                    </p>
                   </div>
-                </Card>
+
+                  <div className="mt-5 flex flex-wrap items-center gap-1.5">
+                    {feature.tags.map(tag => (
+                      <span
+                        key={tag}
+                        className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.05] text-[10px] font-medium text-slate-600 dark:text-white/50"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </motion.div>
             );
           })}
         </div>
       </section>
 
-      {/* Advanced Features Row */}
-      <section className="max-w-7xl mx-auto px-4 grid grid-cols-1 md:grid-cols-2 gap-8">
-         <Card className="relative overflow-hidden p-10 glass-card border-white/5 bg-gradient-to-br from-orange-500/10 to-transparent group">
-            <div className="absolute top-0 right-0 p-10 opacity-10 group-hover:rotate-12 transition-transform duration-700">
-               <Share2 className="w-40 h-40" />
-            </div>
-            <div className="relative z-10 space-y-6">
-               <Badge className="bg-orange-500 text-white border-none font-black text-[9px] uppercase tracking-widest px-3">Rewards Program</Badge>
-               <h3 className="text-3xl font-black uppercase tracking-tight text-white">Refer & Earn Big</h3>
-               <p className="text-sm text-muted-foreground font-medium max-w-sm leading-relaxed">
-                  Help us grow the Aura community! Get <span className="text-orange-400 font-black">₦100 instantly</span> for every friend who signs up with your link. Use rewards for movies and more.
-               </p>
-               <Button onClick={() => onNavigate('referral')} className="rounded-xl px-6 font-black uppercase text-[10px] tracking-widest bg-orange-600 hover:bg-orange-500">Get Referral Link</Button>
-            </div>
-         </Card>
-
-         <Card className="relative overflow-hidden p-10 glass-card border-white/5 bg-gradient-to-br from-indigo-500/10 to-transparent group">
-            <div className="absolute top-0 right-0 p-10 opacity-10 group-hover:-rotate-12 transition-transform duration-700">
-               <Zap className="w-40 h-40" />
-            </div>
-            <div className="relative z-10 space-y-6">
-               <Badge className="bg-indigo-500 text-white border-none font-black text-[9px] uppercase tracking-widest px-3">Bulk System</Badge>
-               <h3 className="text-3xl font-black uppercase tracking-tight text-white">Power Tools</h3>
-               <p className="text-sm text-muted-foreground font-medium max-w-sm leading-relaxed">
-                  Need to save a whole playlist of video or music? Our <span className="text-indigo-400 font-black">Bulk Downloader</span> handles dozens of links simultaneously.
-               </p>
-               <Button onClick={() => onNavigate('bulk')} className="rounded-xl px-6 font-black uppercase text-[10px] tracking-widest bg-indigo-600 hover:bg-indigo-500">Unlock Bulk Tools</Button>
-            </div>
-         </Card>
-      </section>
-
-      {/* Mission & Vision */}
-      <section className="relative py-24 bg-white/[0.02] border-y border-slate-200 dark:border-white/5">
-         <div className="max-w-5xl mx-auto px-4 grid grid-cols-1 md:grid-cols-2 gap-16 items-center">
-            <div className="space-y-8">
-               <div className="space-y-4">
-                  <h3 className="text-4xl font-black uppercase tracking-tighter text-slate-900 dark:text-white">Our Core Mission</h3>
-                  <div className="w-12 h-1 bg-primary rounded-full" />
-                  <p className="text-lg text-muted-foreground font-medium leading-relaxed">
-                     StreamAura was built with a simple yet powerful goal: To give users ultimate control over their digital media. We believe that entertainment should be high quality, accessible everywhere, and most importantly shared.
-                  </p>
-               </div>
-               <ul className="space-y-4">
-                  {[
-                    { icon: Shield, text: 'Privacy focused downloading with no tracking.' },
-                    { icon: Award, text: 'Best in class media extraction technology.' },
-                    { icon: Globe, text: 'Connecting people through synchronized social watch parties.' }
-                  ].map((item, i) => (
-                    <li key={i} className="flex items-center gap-4 text-sm font-bold text-slate-700 dark:text-white/80">
-                       <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-white/5 flex items-center justify-center border border-slate-200 dark:border-white/10">
-                          <item.icon className="w-4 h-4 text-primary" />
-                       </div>
-                       {item.text}
-                    </li>
-                  ))}
-               </ul>
-            </div>
-            <div className="relative aspect-square">
-               <div className="absolute inset-0 bg-primary/20 rounded-[3rem] blur-[80px] animate-pulse" />
-               <div className="relative h-full w-full rounded-[3rem] border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 overflow-hidden shadow-2xl flex items-center justify-center p-12">
-                  <img src="/logo.png" className="w-full h-full object-contain drop-shadow-[0_0_50px_rgba(225,29,72,0.4)]" alt="StreamAura" />
-               </div>
-            </div>
-         </div>
-      </section>
-
-      {/* Partners Section */}
-      <section className="px-4">
-        <div className="max-w-6xl mx-auto py-12 border-y border-white/5">
-          <p className="text-center text-[10px] font-black uppercase tracking-[0.4em] text-muted-foreground mb-12">Trusted Partners</p>
-          <div className="flex flex-wrap items-center justify-center gap-12 md:gap-24 md:grayscale md:opacity-40 md:hover:grayscale-0 md:hover:opacity-100 transition-all duration-700">
-             {partners.length > 0 ? partners.map((partner, idx) => (
-               <div key={partner.id || `partner-${idx}`} className="flex flex-col items-center gap-3">
-                  <img src={partner.logo} alt={partner.name} className="h-8 md:h-12 object-contain" />
-                  <span className="text-[8px] font-black uppercase tracking-widest">{partner.name}</span>
-               </div>
-             )) : (
-               <>
-                 <div className="flex items-center gap-3"><img src="/icons/Cloudflare_Logo.png" className="h-6 w-auto" alt="Cloudflare" /><span className="font-black text-xl text-white">Cloudflare</span></div>
-                 <div className="flex items-center gap-3"><img src="/icons/agora logo.png" className="h-6 w-auto" alt="Agora" /></div>
-                 <div className="flex items-center gap-3"><img src="/icons/tmdb.svg" className="h-6 w-auto" alt="TMDB" /><span className="font-black text-xl text-white">TMDB</span></div>
-                 <div className="flex items-center gap-3"><img src="/icons/transactpay logo 1.png" className="h-6 w-auto" alt="TransactPay" /><span className="font-black text-xl text-white">TransactPay</span></div>
-                 <div className="flex items-center gap-3"><img src="/icons/termly.png" className="h-6 w-auto object-contain" alt="Termly" /></div>
-               </>
-             )}
-          </div>
+      {/* QUICK TOOLS & REWARDS */}
+      <section className="space-y-4">
+        <div className="px-1">
+          <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">Tools &amp; rewards</h2>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {quickTools.map(tool => {
+            const Icon = tool.icon;
+            return (
+              <div
+                key={tool.id}
+                onClick={() => onNavigate(tool.id)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => e.key === 'Enter' && onNavigate(tool.id)}
+                className="group flex items-center gap-3.5 p-4 rounded-2xl bg-white dark:bg-[#0d1322] border border-slate-200/80 dark:border-white/[0.07] hover:border-slate-300 dark:hover:border-white/15 transition-all cursor-pointer"
+              >
+                <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${tool.color}`}>
+                  <Icon className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-sm font-semibold text-slate-900 dark:text-white">{tool.title}</h4>
+                  <p className="text-xs text-slate-500 dark:text-white/40 mt-0.5 leading-snug">{tool.desc}</p>
+                </div>
+                <ArrowRight className="w-4 h-4 text-slate-300 dark:text-white/25 group-hover:text-slate-700 dark:group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
+              </div>
+            );
+          })}
         </div>
       </section>
 
-      {/* Call to Action */}
-      <section className="px-3 sm:px-4">
-         <div className="max-w-6xl mx-auto p-6 sm:p-12 md:p-20 rounded-3xl sm:rounded-[3rem] bg-gradient-to-br from-indigo-900 to-black border border-white/10 text-center space-y-6 sm:space-y-8 relative overflow-hidden">
-            <div className="absolute top-0 left-0 w-full h-full bg-[url('https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?q=80&w=2070&auto=format&fit=crop')] opacity-10 bg-cover bg-center grayscale" />
-            <div className="relative z-10 space-y-4 sm:space-y-6 max-w-2xl mx-auto">
-               <h2 className="text-2xl sm:text-4xl md:text-6xl font-black uppercase tracking-tight sm:tracking-tighter leading-tight text-white">
-                  Ready to step into <br className="hidden sm:inline" />
-                  <span className="gradient-text">The Grand Theater?</span>
-               </h2>
-               <p className="text-muted-foreground text-xs sm:text-base md:text-lg font-medium max-w-xl mx-auto leading-relaxed">
-                  Join thousands of users enjoying the next generation of social media downloading and virtual cinema.
-               </p>
-               <div className="pt-2 flex justify-center w-full px-2">
-                  {!isAuthenticated ? (
-                     <Button 
-                        onClick={() => window.location.href='/?auth=signup'} 
-                        className="w-full sm:w-auto h-12 sm:h-14 px-5 sm:px-12 rounded-xl sm:rounded-2xl gradient-bg text-xs sm:text-sm font-black uppercase tracking-wider sm:tracking-widest shadow-2xl hover:brightness-110 active:scale-95 transition-all whitespace-normal text-center"
-                     >
-                        Create Your Account
-                     </Button>
-                  ) : (
-                     <Button 
-                        onClick={() => onNavigate('cinema')} 
-                        className="w-full sm:w-auto h-12 sm:h-14 px-5 sm:px-12 rounded-xl sm:rounded-2xl gradient-bg text-xs sm:text-sm font-black uppercase tracking-wider sm:tracking-widest shadow-2xl hover:brightness-110 active:scale-95 transition-all whitespace-normal text-center"
-                     >
-                        Enter the Cinema
-                     </Button>
-                  )}
-               </div>
-            </div>
-         </div>
+      {/* SLIM TRUST STRIP (replaces bulky mission/vision block) */}
+      <section className="rounded-2xl bg-slate-100/70 dark:bg-white/[0.02] border border-slate-200/70 dark:border-white/[0.05] px-4 py-4 sm:px-6">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-6">
+          {[
+            { icon: Shield, text: 'Private downloads — no link tracking' },
+            { icon: Zap, text: 'High-speed direct extraction servers' },
+            { icon: Users, text: 'Synced watch parties with friends' },
+          ].map(item => {
+            const Icon = item.icon;
+            return (
+              <div key={item.text} className="flex items-center gap-2.5 text-xs font-medium text-slate-600 dark:text-white/60">
+                <Icon className="w-4 h-4 text-cyan-500 dark:text-cyan-400 shrink-0" />
+                <span>{item.text}</span>
+              </div>
+            );
+          })}
+        </div>
       </section>
 
-      {/* Footer */}
+      {/* PARTNERS */}
+      {partners.length > 0 ? (
+        <section className="py-4">
+          <p className="text-center text-[11px] font-medium uppercase tracking-[0.2em] text-slate-400 dark:text-white/35 mb-6">Trusted infrastructure</p>
+          <div className="flex flex-wrap items-center justify-center gap-8 md:gap-14">
+            {partners.map((partner, idx) => (
+              <div key={partner.id || `partner-${idx}`} className="flex items-center gap-2.5 opacity-75 hover:opacity-100 transition-opacity">
+                {partner.logo && <img src={partner.logo} alt={partner.name || 'Partner'} className="h-7 md:h-9 object-contain" loading="lazy" />}
+                <span className="text-xs font-semibold text-slate-600 dark:text-white/60">{partner.name}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <section className="py-3 border-y border-slate-200/60 dark:border-white/[0.04]">
+          <div className="flex flex-wrap items-center justify-center gap-x-10 gap-y-4 py-2 opacity-60 hover:opacity-90 transition-opacity">
+            <div className="flex items-center gap-2">
+              <img src="/icons/Cloudflare_Logo.png" className="h-5 w-auto" alt="Cloudflare" loading="lazy" />
+              <span className="font-semibold text-sm text-slate-700 dark:text-white/80">Cloudflare</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <img src="/icons/agora logo.png" className="h-5 w-auto" alt="Agora" loading="lazy" />
+            </div>
+            <div className="flex items-center gap-2">
+              <img src="/icons/tmdb.svg" className="h-4 w-auto" alt="TMDB" loading="lazy" />
+              <span className="font-semibold text-sm text-slate-700 dark:text-white/80">TMDB</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <img src="/icons/transactpay logo 1.png" className="h-5 w-auto object-contain" alt="TransactPay" loading="lazy" />
+              <span className="font-semibold text-sm text-slate-700 dark:text-white/80">TransactPay</span>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* CLEAN BOTTOM CTA — only show account CTA when logged out */}
+      {!isAuthenticated && (
+        <section className="relative rounded-[28px] bg-gradient-to-br from-cyan-500/10 via-sky-500/[0.04] to-purple-500/10 dark:from-cyan-500/[0.12] dark:via-[#0b1224] dark:to-purple-500/[0.1] border border-cyan-500/20 dark:border-white/10 p-6 sm:p-10 overflow-hidden">
+          <div className="relative flex flex-col sm:flex-row items-center justify-between gap-6 text-center sm:text-left">
+            <div className="space-y-2 max-w-xl">
+              <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Make StreamAura yours</h3>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-white/50 leading-relaxed">
+                Create a free account to sync watch parties, track your downloads, join games and earn rewards.
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5 w-full sm:w-auto shrink-0">
+              <button
+                onClick={() => openAuthModal('login')}
+                className="flex-1 sm:flex-none h-11 px-5 rounded-xl border border-slate-300 dark:border-white/15 text-slate-700 dark:text-white text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/5 transition-colors cursor-pointer"
+              >
+                Log in
+              </button>
+              <button
+                onClick={() => openAuthModal('signup')}
+                className="flex-1 sm:flex-none h-11 px-6 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-bold hover:opacity-90 transition-opacity flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                Sign up free <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
       <Footer onNavigate={onNavigate} />
     </div>
   );
