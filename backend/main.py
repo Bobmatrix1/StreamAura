@@ -392,7 +392,11 @@ async def extract_youtube_rapidapi(url: str):
                         
                         if v_url and label not in seen_labels:
                             seen_labels.add(label)
-                            dl_url = v_url + ("#token=proxy" if "smvd.xyz" in v_url and "token=" not in v_url else "")
+                            if "smvd.xyz" in v_url and "token=" not in v_url:
+                                src = urllib.parse.quote(f"https://www.youtube.com/watch?v={video_id}", safe='')
+                                dl_url = v_url + f"#token=proxy&yt={src}"
+                            else:
+                                dl_url = v_url
                             formats.append({
                                 "quality": f"{label} High Quality",
                                 "format": "MP4" if "mp4" in mime else "WEBM",
@@ -407,7 +411,11 @@ async def extract_youtube_rapidapi(url: str):
                         meta = a.get("metadata", {})
                         size_text = meta.get("content_length_text") or "Audio"
                         if a_url:
-                            dl_url = a_url + ("#token=proxy" if "smvd.xyz" in a_url and "token=" not in a_url else "")
+                            if "smvd.xyz" in a_url and "token=" not in a_url:
+                                src = urllib.parse.quote(f"https://www.youtube.com/watch?v={video_id}", safe='')
+                                dl_url = a_url + f"#token=proxy&yt={src}"
+                            else:
+                                dl_url = a_url
                             formats.append({
                                 "quality": "Original Audio (MP3/M4A)",
                                 "format": "MP3",
@@ -2572,9 +2580,12 @@ async def download_media(
 
     if is_direct_cdn and not ("youtube.com" in lower_u or "youtu.be" in lower_u or "googlevideo.com" in lower_u):
         try:
+            fetch_url = url.split("#", 1)[0]
             req_headers = {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-                "Accept": "*/*"
+                "Accept": "*/*",
+                "Accept-Language": "en-US,en;q=0.9",
+                "Connection": "keep-alive",
             }
             if referer:
                 req_headers["Referer"] = referer
@@ -2586,7 +2597,7 @@ async def download_media(
                 req_headers["Referer"] = "https://www.facebook.com/"
 
             async with httpx.AsyncClient(follow_redirects=True, timeout=60.0) as client:
-                async with client.stream("GET", url, headers=req_headers) as response:
+                async with client.stream("GET", fetch_url, headers=req_headers) as response:
                     if response.status_code in [200, 206]:
                         with open(temp_path, "wb") as f:
                             async for chunk in response.aiter_bytes(chunk_size=65536):
@@ -2595,8 +2606,26 @@ async def download_media(
                         background_tasks.add_task(lambda: os.path.exists(temp_path) and os.remove(temp_path))
                         media_type = "audio/mpeg" if safe_filename.endswith(".mp3") else "video/mp4"
                         return FileResponse(path=temp_path, filename=safe_filename, media_type=media_type, headers={"Access-Control-Allow-Origin": "*"})
+                    else:
+                        print(f"Direct CDN non-OK status {response.status_code} for {fetch_url[:120]}")
+                        # Don't fall through to yt-dlp for smvd tunnel URLs; it can't handle them.
+                        if "smvd.xyz" in lower_u:
+                            raise Exception(f"Upstream stream returned HTTP {response.status_code}")
         except Exception as direct_err:
             print(f"Direct stream download notice (switching to yt-dlp): {direct_err}")
+            if "smvd.xyz" in lower_u:
+                # Fallback: if we have the original YouTube URL embedded in the fragment, download via yt-dlp.
+                frag = url.split("#", 1)[1] if "#" in url else ""
+                frag_params = urllib.parse.parse_qs(frag)
+                yt_src = (frag_params.get("yt") or [None])[0]
+                if yt_src:
+                    yt_src = urllib.parse.unquote(yt_src)
+                    print(f"Falling back to yt-dlp source: {yt_src}")
+                    url = yt_src
+                    lower_u = url.lower()
+                    is_direct_cdn = False
+                else:
+                    return JSONResponse(status_code=502, content={"success": False, "error": f"Download stream unavailable (upstream {str(direct_err)[:120]}). Please retry extraction."})
 
     # 2. Universal yt-dlp Download with FFmpeg MP3 Transcoding & Anti-Bot Bypass
     try:
