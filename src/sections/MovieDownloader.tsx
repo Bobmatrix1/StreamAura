@@ -2484,7 +2484,7 @@ const MovieDownloader: React.FC = () => {
                   </div>
                 ) : (
                   <div className="space-y-8">
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 items-start">
                       {filteredSectionItems.map((movie, idx) => (
                         <MovieCard 
                           key={`section-${movie.id || 'm'}-${idx}`} 
@@ -2565,7 +2565,7 @@ const MovieDownloader: React.FC = () => {
                           <span className="text-xs text-cyan-300 font-bold">{searchResults.length} Titles Found</span>
                         </div>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 items-start">
                           {searchResults.map((movie, idx) => (
                             <MovieCard 
                               key={`search-${movie.id || 'm'}-${idx}`} 
@@ -3219,8 +3219,7 @@ const MovieCard = React.memo<{
     <div 
       id={`movie-card-${movie.id}`}
       onClick={() => onSelect(movie)} 
-      style={{ contentVisibility: 'auto', containIntrinsicSize: '220px 330px' }}
-      className={`group cursor-pointer overflow-hidden rounded-2xl border transition-[border-color,background-color] duration-200 flex flex-col h-full select-none relative ${
+      className={`group cursor-pointer overflow-hidden rounded-2xl border transition-[border-color,background-color] duration-200 flex flex-col h-auto self-start select-none relative ${
         isHighlighted 
           ? 'border-cyan-400 ring-2 ring-cyan-400/80 shadow-[0_0_20px_rgba(6,182,212,0.45)] z-30 bg-[#0e172e]' 
           : 'border-white/10 hover:border-cyan-500/50 bg-[#080d1a] hover:bg-[#0c1428] shadow-sm md:hover:shadow-cyan-500/10 md:hover:-translate-y-1 active:scale-[0.99]'
@@ -3350,7 +3349,7 @@ const MovieRow = React.memo<{
       </div>
 
       {/* Smooth Netflix-Style Horizontal Touch/Swipe Slider */}
-      <div className="flex gap-3 sm:gap-4 overflow-x-auto pb-3 pt-1 snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden overscroll-x-contain touch-pan-x select-none">
+      <div className="flex items-start gap-3 sm:gap-4 overflow-x-auto pb-3 pt-1 snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden overscroll-x-contain touch-pan-x select-none">
         {displayItems.map((movie, idx) => (
           <div key={`carousel-${row.id || 'r'}-${movie.id || 'm'}-${idx}`} className="w-32 sm:w-44 flex-shrink-0 snap-start select-none">
             <MovieCard 
