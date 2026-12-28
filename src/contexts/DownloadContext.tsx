@@ -204,7 +204,7 @@ export const DownloadProvider: React.FC<{ children: ReactNode }> = ({ children }
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        showDownloadSuccessNotification(downloadId, finalTitle, finalThumbnail);
+        showDownloadCompleteNotification(downloadId, finalTitle, finalThumbnail);
         setActiveDownloads(prev => Math.max(0, prev - 1));
         setCurrentDownloadProgress(0);
         return;
