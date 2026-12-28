@@ -159,8 +159,12 @@ const Layout: React.FC<LayoutProps> = ({
   };
 
   useEffect(() => {
-    mainRef.current?.scrollTo({ top: 0, behavior: 'instant' });
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    const mainEl = mainRef.current;
+    if (mainEl) {
+      mainEl.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }, [activeTab]);
 
   useEffect(() => {

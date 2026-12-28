@@ -512,7 +512,7 @@ export const AppContent: React.FC = () => {
         canGoBack={activeView !== 'home' || navStack.length > 1}
       >
         <GlobalAdLayer currentView={activeView} onNavigate={handleTabChange} />
-        <div key={activeView} className="animate-in fade-in duration-150">
+        <div key={activeView} className="animate-in fade-in slide-in-from-bottom-1 duration-300 ease-out">
           {activeView === 'home' && <Home onNavigate={handleTabChange} />}
           {activeView === 'video' && <VideoDownloader />}
           {activeView === 'music' && <MusicDownloader />}
