@@ -584,7 +584,7 @@ const Layout: React.FC<LayoutProps> = ({
           <div className="flex items-center justify-around gap-0.5">
             {[
               { id: 'home' as ViewType, label: 'Home', icon: Home },
-              { id: 'music' as ViewType, label: 'Music', icon: Music },
+              { id: 'movie' as ViewType, label: 'Movies', icon: Film },
               { id: 'cinema' as ViewType, label: 'Cinema', icon: Tv },
               { id: 'games' as ViewType, label: 'Games', icon: Gamepad2 },
               { id: 'profile' as ViewType, label: 'Profile', icon: User },
