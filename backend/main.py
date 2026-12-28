@@ -2561,7 +2561,7 @@ async def download_media(
     # 1. Fast Direct CDN Streaming for direct media links (Excluding YouTube/googlevideo)
     is_direct_cdn = any(cdn in lower_u for cdn in [
         "tikwm.com", "tiktokcdn", "tiktok.com/video/", ".tiktok.com/", "cdninstagram.com", "fbcdn.net",
-        "twimg.com"
+        "twimg.com", "smvd.xyz"
     ]) or (not is_audio and any(cdn in lower_u for cdn in [".mp4", "mime=video", "mime_type=video", "bytestart=", "token="]) and "googlevideo.com" not in lower_u)
     
     # Direct CDN for genuine MP3 audio (e.g. soundcloud cdn ending in .mp3, but not googlevideo Opus)
