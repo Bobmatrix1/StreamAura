@@ -343,15 +343,20 @@ const Profile: React.FC<ProfileProps> = ({ onNavigate }) => {
         
         try {
           const oldPhotoURL = user?.photoURL;
-          
-          const photoURL = await uploadFile(finalFile, `avatars/${user!.uid}`);
+          const oldOriginalURL = (user as any)?.originalPhotoURL as string | undefined;
+
+          const [photoURL, originalPhotoURL] = await Promise.all([
+            uploadFile(finalFile, `avatars/${user!.uid}`),
+            uploadFile(cropFile, `avatars_original/${user!.uid}`),
+          ]);
           if (auth.currentUser) {
             await updateProfile(auth.currentUser, { photoURL });
           }
-          await updateDoc(doc(db, 'users', user!.uid), { photoURL });
+          await updateDoc(doc(db, 'users', user!.uid), { photoURL, originalPhotoURL });
 
-          // If there was a previous photo URL, trigger its deletion from storage to save space
-          if (oldPhotoURL) {
+          // Clean up previous avatar/original from storage to save space
+          const urlsToDelete = Array.from(new Set([oldPhotoURL, oldOriginalURL].filter(Boolean))) as string[];
+          for (const oldUrl of urlsToDelete) {
             try {
               const token = await auth.currentUser?.getIdToken();
               await fetch(`${API_BASE_URL}/api/cinema/delete-asset`, {
@@ -360,7 +365,7 @@ const Profile: React.FC<ProfileProps> = ({ onNavigate }) => {
                   'Content-Type': 'application/json',
                   ...(token ? { 'Authorization': `Bearer ${token}` } : {})
                 },
-                body: JSON.stringify({ url: oldPhotoURL })
+                body: JSON.stringify({ url: oldUrl })
               });
             } catch (delErr) {
               console.warn("Failed to delete old avatar from storage:", delErr);
@@ -381,6 +386,49 @@ const Profile: React.FC<ProfileProps> = ({ onNavigate }) => {
       console.error(err);
       showError("Error processing image");
       setIsUploadingPhoto(false);
+    }
+  };
+
+  const handleUploadFullImage = async () => {
+    if (!cropFile) return;
+    setIsUploadingPhoto(true);
+    setShowCropModal(false);
+
+    try {
+      const oldPhotoURL = user?.photoURL;
+      const oldOriginalURL = (user as any)?.originalPhotoURL as string | undefined;
+
+      const photoURL = await uploadFile(cropFile, `avatars/${user!.uid}`);
+      if (auth.currentUser) {
+        await updateProfile(auth.currentUser, { photoURL });
+      }
+      await updateDoc(doc(db, 'users', user!.uid), { photoURL, originalPhotoURL: photoURL });
+
+      const urlsToDelete = Array.from(new Set([oldPhotoURL, oldOriginalURL].filter(Boolean))) as string[];
+      for (const oldUrl of urlsToDelete) {
+        if (oldUrl === photoURL) continue;
+        try {
+          const token = await auth.currentUser?.getIdToken();
+          await fetch(`${API_BASE_URL}/api/cinema/delete-asset`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify({ url: oldUrl })
+          });
+        } catch (delErr) {
+          console.warn("Failed to delete old avatar from storage:", delErr);
+        }
+      }
+
+      showSuccess("Full photo uploaded successfully!");
+    } catch (err: any) {
+      showError("Failed to upload photo");
+    } finally {
+      setIsUploadingPhoto(false);
+      setCropImage(null);
+      setCropFile(null);
     }
   };
 
@@ -1113,9 +1161,16 @@ const Profile: React.FC<ProfileProps> = ({ onNavigate }) => {
                 onClick={handleCropAndUpload}
                 className="flex-1 rounded-xl h-11 bg-blue-600 hover:bg-blue-500 text-xs font-black uppercase tracking-widest"
               >
-                Save & Upload
+                Save Cropped
               </Button>
             </div>
+            <Button
+              variant="outline"
+              onClick={handleUploadFullImage}
+              className="w-full -mt-3 rounded-xl h-10 border-white/10 text-[11px] font-bold uppercase tracking-wider text-cyan-300 hover:bg-cyan-500/10"
+            >
+              Upload Full Original (No Crop)
+            </Button>
           </div>
         </div>
       )}

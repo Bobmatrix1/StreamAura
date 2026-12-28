@@ -1434,7 +1434,7 @@ const AdminDashboard: React.FC = () => {
                       ? 'border-cyan-500/50 hover:border-cyan-400 cursor-pointer hover:shadow-cyan-500/25 hover:scale-102' 
                       : 'border-white/10'
                   }`}
-                  title={selectedUserProfile.photoURL ? "Click to view full image" : "No avatar set"}
+                  title={selectedUserProfile.photoURL ? "Click to view full original image" : "No avatar set"}
                 >
                   {selectedUserProfile.photoURL ? (
                     <>
@@ -1805,56 +1805,64 @@ const AdminDashboard: React.FC = () => {
 
       {/* FULL RESOLUTION AVATAR LIGHTBOX */}
       <AnimatePresence>
-        {isAvatarLightboxOpen && selectedUserProfile?.photoURL && (
-          <div className="fixed inset-0 z-[300] flex flex-col items-center justify-center p-4 bg-black/95 backdrop-blur-2xl">
-            {/* Top Toolbar */}
-            <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-10">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-full overflow-hidden border border-white/20">
-                  <img src={selectedUserProfile.photoURL} className="w-full h-full object-cover" />
-                </div>
-                <div>
-                  <h4 className="text-sm font-black text-white">{selectedUserProfile.displayName || 'User'} Profile Picture</h4>
-                  <p className="text-[10px] text-white/50">Full Resolution Preview</p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <a
-                  href={selectedUserProfile.photoURL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open Raw Image</span>
-                </a>
-                <button
-                  onClick={() => setIsAvatarLightboxOpen(false)}
-                  className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
-                  title="Close Preview"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Image Container with Zoom Animation */}
-            <motion.div
-              initial={{ scale: 0.85, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.85, opacity: 0 }}
-              className="max-w-xl max-h-[75vh] p-2 rounded-3xl bg-white/5 border border-white/15 shadow-2xl overflow-hidden flex items-center justify-center"
+        {isAvatarLightboxOpen && selectedUserProfile?.photoURL && (() => {
+          const originalUrl = (selectedUserProfile as any).originalPhotoURL as string | undefined;
+          const fullSrc = originalUrl || selectedUserProfile.photoURL!;
+          return (
+            <div
+              className="fixed inset-0 z-[300] flex flex-col items-center justify-center p-3 sm:p-6 pt-20 sm:pt-24 bg-black/95 backdrop-blur-2xl"
+              onClick={() => setIsAvatarLightboxOpen(false)}
             >
-              <img
-                src={selectedUserProfile.photoURL}
-                alt={selectedUserProfile.displayName || 'Avatar'}
-                className="max-w-full max-h-[72vh] object-contain rounded-2xl shadow-2xl"
-                referrerPolicy="no-referrer"
-              />
-            </motion.div>
-          </div>
-        )}
+              {/* Top Toolbar */}
+              <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2 z-10" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-full overflow-hidden border border-white/20 shrink-0">
+                    <img src={selectedUserProfile.photoURL} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                  </div>
+                  <div className="min-w-0">
+                    <h4 className="text-xs sm:text-sm font-black text-white truncate">{selectedUserProfile.displayName || 'User'}'s Photo</h4>
+                    <p className="text-[10px] text-white/50 truncate">{originalUrl ? 'Full original image (as uploaded)' : 'Avatar image (original uncropped file not saved)'}</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href={fullSrc}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Open Original</span>
+                  </a>
+                  <button
+                    onClick={() => setIsAvatarLightboxOpen(false)}
+                    className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+                    title="Close Preview"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Full uncropped image — natural aspect ratio */}
+              <motion.div
+                initial={{ scale: 0.9, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.9, opacity: 0 }}
+                onClick={(e) => e.stopPropagation()}
+                className="flex items-center justify-center max-w-full max-h-full"
+              >
+                <img
+                  src={fullSrc}
+                  alt={selectedUserProfile.displayName || 'User photo'}
+                  className="max-w-[92vw] max-h-[78vh] w-auto h-auto object-contain rounded-2xl shadow-2xl border border-white/10 bg-black/40"
+                  referrerPolicy="no-referrer"
+                />
+              </motion.div>
+            </div>
+          );
+        })()}
       </AnimatePresence>
 
       {/* HEADER */}
@@ -2788,6 +2796,7 @@ const AdminDashboard: React.FC = () => {
                                   e.preventDefault();
                                   e.stopPropagation();
                                   setSelectedUserProfile(user);
+                                  if (user.photoURL) setIsAvatarLightboxOpen(true);
                                 }}
                                 className={`w-10 h-10 rounded-full border overflow-hidden bg-white/5 flex items-center justify-center flex-shrink-0 cursor-pointer hover:scale-110 transition-all duration-200 relative shadow-md ${
                                   presence.isOnline 
@@ -2796,7 +2805,7 @@ const AdminDashboard: React.FC = () => {
                                     ? 'border-amber-500/60' 
                                     : 'border-white/10'
                                 }`}
-                                title={`Click to view full profile & bio (${presence.relativeText})`}
+                                title={`Click to view full image (${presence.relativeText})`}
                               >
                                 {user.photoURL ? (
                                   <img src={user.photoURL} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
@@ -3199,7 +3208,7 @@ const AdminDashboard: React.FC = () => {
                         onClick={() => setSelectedUserProfile(user)}
                         title="Tap to view full profile & bio"
                       >
-                        <div className={`w-11 h-11 rounded-full border overflow-hidden bg-white/5 flex items-center justify-center flex-shrink-0 relative ${
+                        <div onClick={(e) => { if (user.photoURL) { e.stopPropagation(); setSelectedUserProfile(user); setIsAvatarLightboxOpen(true); } }} title={user.photoURL ? "Tap to view full image" : undefined} className={`w-11 h-11 rounded-full border overflow-hidden bg-white/5 flex items-center justify-center flex-shrink-0 relative ${user.photoURL ? 'cursor-zoom-in hover:ring-2 hover:ring-cyan-400/50 ' : ''} ${
                           presence.isOnline 
                             ? 'border-emerald-500 ring-2 ring-emerald-500/30' 
                             : presence.isAway 
