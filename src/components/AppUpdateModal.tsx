@@ -1,14 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Zap, 
-  Wrench, 
-  Plus, 
-  RefreshCw, 
-  X, 
-  ArrowRight, 
-  Layers, 
-  ShieldCheck
+import {
+  Sparkles,
+  Zap,
+  Wrench,
+  X,
+  ArrowUpRight,
+  Loader2,
+  Lock,
 } from 'lucide-react';
 import { triggerAppUpdate } from '@/lib/appLifecycle';
 import { db } from '@/lib/firebase';
@@ -25,29 +24,57 @@ const DEFAULT_HIGHLIGHTS: AppUpdateHighlight[] = [
   {
     id: 'h1',
     type: 'improved',
-    title: 'Turbocharged Streaming & Engine Boost',
-    description: 'Faster media extraction, smoother video playback, and zero-delay seeking.'
+    title: 'Faster streaming engine',
+    description: 'Quicker media extraction, smoother playback and near-instant seeking.'
   },
   {
     id: 'h2',
     type: 'added',
-    title: 'Smart Referral & Bonus Crediting',
-    description: 'Instant invitation routing to sign up with automatic welcome coin bonuses.'
+    title: 'Smarter referral rewards',
+    description: 'Direct invite links with automatic welcome bonuses on signup.'
   },
   {
     id: 'h3',
     type: 'fixed',
-    title: 'Cinema Room Sync & Store Reliability',
-    description: 'Enhanced theater room syncing, seamless refreshment orders, and back navigation.'
+    title: 'Cinema sync & checkout fixes',
+    description: 'Tighter room sync, reliable refreshment orders and cleaner navigation.'
   }
 ];
+
+type HighlightType = 'added' | 'fixed' | 'improved';
+type FilterType = 'all' | HighlightType;
+
+const TYPE_META: Record<HighlightType, { icon: React.ElementType; short: string; box: string; text: string; dot: string }> = {
+  added: {
+    icon: Sparkles,
+    short: 'New',
+    box: 'bg-emerald-500/10 border-emerald-500/15 text-emerald-400',
+    text: 'text-emerald-400/80',
+    dot: 'bg-emerald-400',
+  },
+  improved: {
+    icon: Zap,
+    short: 'Improved',
+    box: 'bg-sky-500/10 border-sky-500/15 text-sky-400',
+    text: 'text-sky-400/80',
+    dot: 'bg-sky-400',
+  },
+  fixed: {
+    icon: Wrench,
+    short: 'Fixed',
+    box: 'bg-amber-500/10 border-amber-500/15 text-amber-400',
+    text: 'text-amber-400/80',
+    dot: 'bg-amber-400',
+  },
+};
 
 export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ forceOpen, onClose, previewData }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [filter, setFilter] = useState<FilterType>('all');
   const [updateData, setUpdateData] = useState<AppUpdateData | null>(null);
 
-  // Real-time Firestore sync with admin's latest release notes
   useEffect(() => {
     try {
       const updateRef = doc(db, 'app_updates', 'latest');
@@ -56,7 +83,6 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ forceOpen, onClo
           const data = snap.data() as AppUpdateData;
           setUpdateData(data);
 
-          // If the admin pushed an update with forcePopup and the user hasn't applied or dismissed it in this session
           if (data.forcePopup && data.id) {
             const appliedId = localStorage.getItem('aura_applied_update_id');
             const dismissedSession = sessionStorage.getItem(`aura_update_dismissed_${data.id}`);
@@ -74,17 +100,17 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ forceOpen, onClo
     }
   }, []);
 
-  // Control via forceOpen prop (for preview or manual triggers)
   useEffect(() => {
     if (forceOpen !== undefined) {
       setIsOpen(forceOpen);
+      if (forceOpen) setIsUpdating(false);
     }
   }, [forceOpen]);
 
-  // Listen for Service Worker updatefound / installed events
   useEffect(() => {
     const handleUpdateAvailable = () => {
       setIsOpen(true);
+      setIsUpdating(false);
     };
 
     window.addEventListener('aura_update_available', handleUpdateAvailable);
@@ -93,11 +119,42 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ forceOpen, onClo
 
   const effectiveData: Partial<AppUpdateData> = previewData || updateData || {};
   const version = effectiveData.version || 'v2.5.0';
-  const title = effectiveData.title || 'StreamAura Upgraded!';
+  const title = effectiveData.title || 'StreamAura Upgraded';
   const description = effectiveData.description || 'A new build is available with performance improvements, bug fixes, and new features.';
   const rawHighlights = (effectiveData.highlights && effectiveData.highlights.length > 0)
     ? effectiveData.highlights
     : DEFAULT_HIGHLIGHTS;
+
+  useEffect(() => {
+    setFilter('all');
+  }, [isOpen, effectiveData.id]);
+
+  const counts = useMemo(() => ({
+    all: rawHighlights.length,
+    added: rawHighlights.filter(h => h.type === 'added').length,
+    improved: rawHighlights.filter(h => h.type === 'improved').length,
+    fixed: rawHighlights.filter(h => h.type === 'fixed').length,
+  }), [rawHighlights]);
+
+  const filteredHighlights = useMemo(
+    () => (filter === 'all' ? rawHighlights : rawHighlights.filter(h => h.type === filter)),
+    [rawHighlights, filter]
+  );
+
+  // Simulated install progress indicator (actual reload is triggered by SW lifecycle)
+  useEffect(() => {
+    if (!isUpdating) {
+      setProgress(0);
+      return;
+    }
+    const start = Date.now();
+    const timer = setInterval(() => {
+      const elapsed = Date.now() - start;
+      const pct = Math.min(94, Math.round((1 - Math.exp(-elapsed / 900)) * 100));
+      setProgress(pct);
+    }, 60);
+    return () => clearInterval(timer);
+  }, [isUpdating]);
 
   const handleUpdateNow = () => {
     setIsUpdating(true);
@@ -121,172 +178,214 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ forceOpen, onClo
     if (onClose) onClose();
   };
 
-  const getBadgeStyle = (type: 'added' | 'fixed' | 'improved') => {
-    switch (type) {
-      case 'added':
-        return {
-          icon: <Plus className="w-3 h-3 text-emerald-400" />,
-          label: 'ADDED',
-          container: 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
-        };
-      case 'fixed':
-        return {
-          icon: <Wrench className="w-3 h-3 text-amber-400" />,
-          label: 'FIXED',
-          container: 'bg-amber-500/10 border-amber-500/25 text-amber-400'
-        };
-      case 'improved':
-      default:
-        return {
-          icon: <Zap className="w-3 h-3 text-cyan-400" />,
-          label: 'IMPROVED',
-          container: 'bg-cyan-500/10 border-cyan-500/25 text-cyan-400'
-        };
-    }
-  };
+  // Escape key to dismiss
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isUpdating) handleDismiss();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, isUpdating, effectiveData.id]);
+
+  const filterTabs: { id: FilterType; label: string }[] = [
+    { id: 'all', label: 'All' },
+    { id: 'added', label: 'New' },
+    { id: 'improved', label: 'Improved' },
+    { id: 'fixed', label: 'Fixed' },
+  ];
 
   return (
     <AnimatePresence>
       {isOpen && (
-        <div 
-          className="fixed inset-0 z-[999999] flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/85 backdrop-blur-xl font-sans"
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-[999999] flex items-center justify-center p-4 sm:p-6 bg-black/75 backdrop-blur-xl font-sans"
           onClick={handleDismiss}
         >
-          {/* Subtle Ambient Background Glow */}
-          <div className="absolute inset-0 pointer-events-none overflow-hidden flex items-center justify-center">
-            <div className="w-[480px] h-[480px] bg-gradient-to-tr from-cyan-500/15 via-primary/15 to-purple-600/15 blur-[120px] rounded-full" />
-          </div>
-
           <motion.div
             onClick={(e) => e.stopPropagation()}
-            initial={{ scale: 0.92, opacity: 0, y: 15 }}
-            animate={{ scale: 1, opacity: 1, y: 0 }}
-            exit={{ scale: 0.92, opacity: 0, y: 15 }}
-            transition={{ type: 'spring', stiffness: 350, damping: 26 }}
-            className="relative w-full max-w-lg bg-[#0a0e1a]/95 border border-white/10 rounded-3xl overflow-hidden shadow-2xl shadow-black/80 flex flex-col"
+            initial={{ opacity: 0, y: 28, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.97 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 30, mass: 0.85 }}
+            className="relative w-full max-w-[500px] max-h-[88dvh] rounded-[28px] bg-[#0c0f17] border border-white/[0.08] ring-1 ring-inset ring-white/[0.03] shadow-[0_40px_120px_-20px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden"
           >
-            {/* Top Accent Neon Line */}
-            <div className="h-1.5 w-full bg-gradient-to-r from-cyan-400 via-primary to-purple-500" />
+            {/* Soft top ambient light (not a neon bar) */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-48 bg-[radial-gradient(ellipse_60%_100%_at_20%_0%,rgba(6,182,212,0.12),transparent_70%)]" />
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent" />
 
-            {/* Close Button */}
-            {!isUpdating && (
-              <button
-                onClick={handleDismiss}
-                className="absolute top-4 right-4 z-20 w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-white/60 hover:text-white transition-all cursor-pointer"
-                title="Dismiss"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-
-            <div className="p-6 sm:p-7 space-y-6">
-              {/* Header Info */}
-              <div className="flex flex-col items-center text-center space-y-3">
-                <div className="relative">
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-primary/20 via-cyan-500/10 to-transparent border border-cyan-400/30 flex items-center justify-center shadow-lg shadow-cyan-500/15">
-                    <Layers className="w-7 h-7 text-cyan-400" />
-                  </div>
+            {/* Top Brand Bar */}
+            <div className="relative flex items-center justify-between px-6 sm:px-7 pt-6 pb-1">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center p-1.5 shadow-inner">
+                  <img src="/logo.png" alt="StreamAura" className="w-full h-full object-contain" />
                 </div>
-
-                <div className="space-y-1.5">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-cyan-300 text-[10px] font-black uppercase tracking-wider shadow-sm">
-                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
-                    <span>UPDATE AVAILABLE • {version}</span>
-                  </div>
-                  
-                  <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-                    {title}
-                  </h2>
-                  
-                  <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto leading-relaxed">
-                    {description}
-                  </p>
+                <div className="flex items-center gap-2">
+                  <span className="text-[13px] font-semibold text-white/80 tracking-tight">StreamAura</span>
+                  <span className="font-mono text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.06] text-white/60">
+                    {version}
+                  </span>
                 </div>
               </div>
 
-              {/* What's New & Fixed Section */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-white/50">
-                    What's Added & Fixed
-                  </span>
-                  <span className="text-[9px] font-black uppercase tracking-wider text-cyan-400/70 bg-cyan-500/10 px-2 py-0.5 rounded-md border border-cyan-500/20">
-                    {rawHighlights.length} Updates
-                  </span>
-                </div>
+              {!isUpdating && (
+                <button
+                  onClick={handleDismiss}
+                  className="w-8 h-8 -mr-1.5 rounded-full hover:bg-white/[0.07] active:scale-95 flex items-center justify-center text-white/40 hover:text-white transition-all cursor-pointer"
+                  aria-label="Close update dialog"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
 
-                <div className="space-y-2 max-h-56 overflow-y-auto custom-scrollbar pr-1">
-                  {rawHighlights.map((item, idx) => {
-                    const badge = getBadgeStyle(item.type);
-                    return (
-                      <div 
-                        key={item.id || idx} 
-                        className="p-3 rounded-2xl bg-white/[0.02] border border-white/5 hover:border-white/10 hover:bg-white/[0.04] transition-all flex items-start gap-3 group"
-                      >
-                        <div className={`px-2 py-1 rounded-lg border text-[9px] font-black uppercase tracking-wider flex items-center gap-1 shrink-0 mt-0.5 ${badge.container}`}>
-                          {badge.icon}
-                          <span>{badge.label}</span>
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <h4 className="text-xs font-bold text-white group-hover:text-cyan-200 transition-colors">
-                            {item.title}
-                          </h4>
-                          {item.description && (
-                            <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
-                              {item.description}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+            {/* Scrollable body */}
+            <div className="relative flex-1 overflow-y-auto min-h-0 px-6 sm:px-7 pt-4 pb-5 custom-scrollbar [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-white/10 [&::-webkit-scrollbar-thumb]:rounded-full">
+              {/* Editorial Heading */}
+              <div className="pr-8">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-cyan-400/90">
+                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.9)]" />
+                  <span>New release</span>
                 </div>
-              </div>
-
-              {/* Data & Security Assurance */}
-              <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-500/5 border border-emerald-500/15 text-emerald-400/90">
-                <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-400" />
-                <p className="text-[10px] font-semibold tracking-wide">
-                  Your active downloads, wallet coins, and cinema rooms remain 100% safe.
+                <h2 className="mt-2.5 text-[25px] sm:text-[30px] font-bold text-white tracking-[-0.035em] leading-[1.12]">
+                  {title}
+                </h2>
+                <p className="mt-2.5 text-[13.5px] leading-relaxed text-white/50">
+                  {description}
                 </p>
               </div>
 
-              {/* Action Buttons */}
-              <div className="space-y-2 pt-1">
-                <button
-                  onClick={handleUpdateNow}
-                  disabled={isUpdating}
-                  className="w-full relative group overflow-hidden rounded-2xl py-3.5 px-6 font-black text-xs sm:text-sm uppercase tracking-wider text-white shadow-xl shadow-cyan-500/20 transition-all duration-300 hover:scale-[1.01] active:scale-[0.99] cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
-                >
-                  <div className="absolute inset-0 bg-gradient-to-r from-cyan-500 via-primary to-purple-600 group-hover:opacity-95 transition-opacity" />
-                  <div className="relative flex items-center justify-center gap-2">
-                    {isUpdating ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin text-white" />
-                        <span>Applying Update...</span>
-                      </>
-                    ) : (
-                      <>
-                        <RefreshCw className="w-4 h-4 text-white group-hover:rotate-180 transition-transform duration-500" />
-                        <span>Update & Reload Now</span>
-                        <ArrowRight className="w-4 h-4 text-cyan-200 group-hover:translate-x-1 transition-transform" />
-                      </>
-                    )}
-                  </div>
-                </button>
+              {/* Release Notes Section */}
+              <div className="mt-6 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/35">
+                    Release notes
+                  </span>
 
-                {!isUpdating && (
-                  <button
-                    onClick={handleDismiss}
-                    className="w-full py-2.5 text-xs font-bold text-muted-foreground hover:text-white transition-colors text-center cursor-pointer"
-                  >
-                    Continue (Update Later)
-                  </button>
-                )}
+                  {/* Segmented Filter */}
+                  <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.05]">
+                    {filterTabs.map(tab => {
+                      const isActive = filter === tab.id;
+                      const count = counts[tab.id];
+                      if (tab.id !== 'all' && count === 0) return null;
+                      return (
+                        <button
+                          key={tab.id}
+                          onClick={() => setFilter(tab.id)}
+                          className={`relative px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                            isActive ? 'text-white' : 'text-white/45 hover:text-white/80'
+                          }`}
+                        >
+                          {isActive && (
+                            <motion.span
+                              layoutId="update-filter-pill"
+                              transition={{ type: 'spring', stiffness: 450, damping: 35 }}
+                              className="absolute inset-0 rounded-md bg-white/[0.1] border border-white/[0.08] shadow-sm"
+                            />
+                          )}
+                          <span className="relative z-10">{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Changelog list container */}
+                <div className="rounded-2xl bg-white/[0.02] border border-white/[0.06] overflow-hidden divide-y divide-white/[0.05]">
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {filteredHighlights.map((item, idx) => {
+                      const meta = TYPE_META[item.type] || TYPE_META.improved;
+                      const Icon = meta.icon;
+                      return (
+                        <motion.div
+                          layout
+                          key={item.id || `${item.title}-${idx}`}
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, scale: 0.98 }}
+                          transition={{ duration: 0.2, delay: idx * 0.035 }}
+                          className="group flex items-start gap-3.5 p-3.5 sm:p-4 hover:bg-white/[0.025] transition-colors"
+                        >
+                          <div className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${meta.box}`}>
+                            <Icon className="w-4 h-4" strokeWidth={2.2} />
+                          </div>
+
+                          <div className="min-w-0 flex-1 pt-0.5">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <h4 className="text-[13.5px] font-semibold text-white/90 leading-snug tracking-[-0.01em]">
+                                {item.title}
+                              </h4>
+                              <span className={`text-[10px] font-semibold shrink-0 ${meta.text}`}>
+                                {meta.short}
+                              </span>
+                            </div>
+                            {item.description && (
+                              <p className="text-xs text-white/45 mt-1 leading-relaxed">
+                                {item.description}
+                              </p>
+                            )}
+                          </div>
+                        </motion.div>
+                      );
+                    })}
+                  </AnimatePresence>
+
+                  {filteredHighlights.length === 0 && (
+                    <div className="p-6 text-center text-xs text-white/35">Nothing in this category.</div>
+                  )}
+                </div>
               </div>
             </div>
+
+            {/* Sticky Footer Actions */}
+            <div className="relative px-6 sm:px-7 py-5 border-t border-white/[0.06] bg-[#0a0d14]/90 backdrop-blur-xl">
+              {isUpdating ? (
+                <div className="space-y-3 py-1">
+                  <div className="flex items-center justify-between text-xs font-medium">
+                    <span className="flex items-center gap-2 text-white/85">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-400" />
+                      Installing update…
+                    </span>
+                    <span className="font-mono text-white/50">{progress}%</span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-sky-400 transition-all duration-150 ease-out"
+                      style={{ width: `${progress}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-white/35 text-center">StreamAura will restart automatically.</p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      onClick={handleDismiss}
+                      className="h-12 px-4 rounded-2xl text-[13px] font-medium text-white/50 hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer shrink-0"
+                    >
+                      Later
+                    </button>
+                    <button
+                      onClick={handleUpdateNow}
+                      className="group flex-1 h-12 rounded-2xl bg-white hover:bg-white/90 active:scale-[0.98] text-black font-semibold text-[14px] tracking-tight flex items-center justify-center gap-2 shadow-[0_8px_30px_-6px_rgba(255,255,255,0.2)] transition-all cursor-pointer"
+                    >
+                      <span>Update now</span>
+                      <ArrowUpRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                    </button>
+                  </div>
+                  <p className="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-white/30">
+                    <Lock className="w-3 h-3" />
+                    <span>Takes a few seconds · Your downloads and coins stay safe</span>
+                  </p>
+                </>
+              )}
+            </div>
           </motion.div>
-        </div>
+        </motion.div>
       )}
     </AnimatePresence>
   );
