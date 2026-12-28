@@ -2627,6 +2627,26 @@ async def download_media(
                 else:
                     return JSONResponse(status_code=502, content={"success": False, "error": f"Download stream unavailable (upstream {str(direct_err)[:120]}). Please retry extraction."})
 
+    # 1b. YouTube audio: prefer RapidAPI direct audio tunnel (avoids yt-dlp bot detection/ffmpeg on cloud)
+    if is_audio and ("youtube.com" in lower_u or "youtu.be" in lower_u or "music.youtube.com" in lower_u):
+        try:
+            yt_audio = await extract_youtube_rapidapi(url)
+            if yt_audio and yt_audio.get("qualities"):
+                audio_q = next((q for q in yt_audio["qualities"] if q.get("resolution") == "Audio" or q.get("format") == "MP3"), None)
+                aurl = (audio_q or {}).get("url")
+                if aurl:
+                    fetch_url = aurl.split("#", 1)[0]
+                    async with httpx.AsyncClient(follow_redirects=True, timeout=60.0) as client:
+                        async with client.stream("GET", fetch_url, headers={"User-Agent": "Mozilla/5.0", "Accept": "*/*"}) as response:
+                            if response.status_code in [200, 206]:
+                                with open(temp_path, "wb") as f:
+                                    async for chunk in response.aiter_bytes(chunk_size=65536):
+                                        f.write(chunk)
+                                background_tasks.add_task(lambda: os.path.exists(temp_path) and os.remove(temp_path))
+                                return FileResponse(path=temp_path, filename=safe_filename, media_type="audio/mpeg", headers={"Access-Control-Allow-Origin": "*"})
+        except Exception as yt_audio_err:
+            print(f"YouTube RapidAPI audio fallback notice: {yt_audio_err}")
+
     # 2. Universal yt-dlp Download with FFmpeg MP3 Transcoding & Anti-Bot Bypass
     try:
         loop = asyncio.get_event_loop()
