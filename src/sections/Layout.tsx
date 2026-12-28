@@ -564,7 +564,7 @@ const Layout: React.FC<LayoutProps> = ({
       </main>
       {/* Scroll to Top Button */}
       <AnimatePresence>
-        {showScrollTop && (
+        {showScrollTop && activeTab !== 'cinema' && (
           <motion.button
             initial={{ opacity: 0, scale: 0.5, y: 50 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}

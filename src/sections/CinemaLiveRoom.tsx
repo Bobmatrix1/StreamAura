@@ -149,6 +149,8 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   const isPrivateRoom = roomData?.room_type === 'private';
   const isVoiceEligible = isPaidRoom || isPrivateRoom;
   const isMutedAll = Boolean(roomState?.mutedAll ?? roomData?.mutedAll);
+  const syncDrift = Math.abs(currentTime - (roomState?.movieTime ?? currentTime));
+  const isOutOfSync = !canControl && !!roomState && syncDrift > 2.5;
 
   // Auto-connect to voice for paid/private room attendees in muted Push-to-Talk mode
   useEffect(() => {
@@ -169,7 +171,16 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   // Fullscreen State Listener
   useEffect(() => {
     const handleFullscreenChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const fs = Boolean(document.fullscreenElement);
+      setIsFullscreen(fs);
+      if (!fs) {
+        setIsLandscapeForced(false);
+        try {
+          if ('orientation' in window.screen && (window.screen.orientation as any).unlock) {
+            (window.screen.orientation as any).unlock();
+          }
+        } catch {}
+      }
     };
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
@@ -516,41 +527,46 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
 
   const handleToggleRotateLandscape = async () => {
     try {
-      // 1. Try Screen Orientation API (Android Chrome, Edge, PWA)
-      if (typeof window !== 'undefined' && 'orientation' in window.screen && (window.screen.orientation as any).lock) {
-        if (!isLandscapeForced) {
-          try {
-            await (window.screen.orientation as any).lock('landscape');
-            setIsLandscapeForced(true);
-            toast.success("Locked to landscape orientation");
-            return;
-          } catch (e) {
-            console.debug("Native orientation lock note:", e);
-          }
-        } else {
-          try {
-            (window.screen.orientation as any).unlock();
-            setIsLandscapeForced(false);
-            toast.info("Restored portrait orientation");
-            return;
-          } catch (e) {}
-        }
-      }
+      const isActive = isLandscapeForced || !!document.fullscreenElement;
 
-      // 2. Request Fullscreen if not in fullscreen
-      if (!document.fullscreenElement && videoContainerRef.current) {
-        if (videoContainerRef.current.requestFullscreen) {
+      if (!isActive) {
+        // 1) Enter fullscreen first
+        if (videoContainerRef.current?.requestFullscreen) {
           await videoContainerRef.current.requestFullscreen();
-          if ('orientation' in window.screen && (window.screen.orientation as any).lock) {
-            try { await (window.screen.orientation as any).lock('landscape'); } catch {}
-          }
+        } else if ((videoRef.current as any)?.webkitEnterFullscreen) {
+          (videoRef.current as any).webkitEnterFullscreen();
+        } else if ((videoRef.current as any)?.webkitRequestFullscreen) {
+          await (videoRef.current as any).webkitRequestFullscreen();
         }
-      }
 
-      // 3. Fallback toggle CSS landscape transformation
-      setIsLandscapeForced(prev => !prev);
-      toast.info(!isLandscapeForced ? "Switched to landscape view" : "Restored standard view");
+        // 2) Then lock orientation to landscape (best effort)
+        try {
+          if ('orientation' in window.screen && (window.screen.orientation as any).lock) {
+            await (window.screen.orientation as any).lock('landscape');
+          }
+        } catch (e) {
+          console.debug('Orientation lock note:', e);
+        }
+
+        setIsLandscapeForced(true);
+      } else {
+        // Exit landscape/fullscreen
+        try {
+          if ('orientation' in window.screen && (window.screen.orientation as any).unlock) {
+            (window.screen.orientation as any).unlock();
+          }
+        } catch {}
+
+        try {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            await document.exitFullscreen();
+          }
+        } catch {}
+
+        setIsLandscapeForced(false);
+      }
     } catch (err) {
+      console.warn('Rotate/fullscreen error:', err);
       setIsLandscapeForced(prev => !prev);
     }
   };
@@ -872,11 +888,11 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                     onClick={handleToggleMuteEveryone}
                     className={`w-full rounded-2xl h-12 font-black uppercase tracking-wider text-xs border transition-all ${
                       isMutedAll 
-                        ? 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20' 
-                        : 'text-rose-400 border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20'
+                        ? 'text-red-400 border-red-500/40 bg-red-500/10 hover:bg-red-500/20' 
+                        : 'text-white border-white/20 bg-white/5 hover:bg-white/10'
                     }`}
                   >
-                    {isMutedAll ? '🔊 Unmute Everyone (Mic & Chat)' : '🔇 Mute Everyone (Mic & Chat)'}
+                    {isMutedAll ? 'Unmute Everyone (Mic & Chat)' : 'Mute Everyone (Mic & Chat)'}
                   </Button>
                   <p className="text-[9px] text-white/40 font-medium px-1">
                     When muted, audience members cannot type in chat or use Push-to-Talk. Hosts & Co-hosts can always speak.
@@ -1354,12 +1370,16 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                              else v.pause();
                              setTimeout(() => { isProgrammaticUpdateRef.current = false; }, 350);
                            }
-                           toast.success('Syncing to host playback...');
+                           toast.success(isOutOfSync ? 'Syncing to host playback...' : 'Already in sync');
                          }}
-                         className="px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white/80 hover:text-white hover:bg-white/10 transition-colors text-[10px] font-black uppercase tracking-widest"
-                         title="Sync now"
+                         className={`px-3 py-2 rounded-xl border transition-colors text-[10px] font-black uppercase tracking-widest ${
+                           isOutOfSync
+                             ? 'bg-red-500/20 border-red-500/40 text-red-400 hover:bg-red-500/30'
+                             : 'bg-blue-500/20 border-blue-500/40 text-blue-400 hover:bg-blue-500/30'
+                         }`}
+                         title={isOutOfSync ? 'Sync now' : 'In sync'}
                        >
-                         Sync Now
+                         {isOutOfSync ? 'Sync Now' : 'In Sync'}
                        </button>
 
                        {/* Local Volume Slider */}
