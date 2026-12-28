@@ -203,11 +203,7 @@ const Signup: React.FC<SignupProps> = ({ onToggleView, isModal, onBack }) => {
                   {referrerName ? `Invited by ${referrerName}! ` : ''}Sign up now to claim your <span className="font-bold text-amber-500">1,000 AuraCoins</span> welcome bonus.
                 </p>
               </div>
-            ) : (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-bold mb-4 shadow-sm">
-                <span>🪙 +1,000 AuraCoins Welcome Bonus</span>
-              </div>
-            )}
+            ) : null}
           </div>
 
           {/* Google Sign Up */}
