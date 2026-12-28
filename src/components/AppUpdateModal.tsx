@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Sparkles,
+  Plus,
   Zap,
   Wrench,
   X,
@@ -46,7 +46,7 @@ type FilterType = 'all' | HighlightType;
 
 const TYPE_META: Record<HighlightType, { icon: React.ElementType; short: string; box: string; text: string; dot: string }> = {
   added: {
-    icon: Sparkles,
+    icon: Plus,
     short: 'New',
     box: 'bg-emerald-500/10 border-emerald-500/15 text-emerald-400',
     text: 'text-emerald-400/80',
