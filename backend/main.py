@@ -2581,11 +2581,6 @@ async def download_media(
     if is_direct_cdn and not ("youtube.com" in lower_u or "youtu.be" in lower_u or "googlevideo.com" in lower_u):
         try:
             fetch_url = url.split("#", 1)[0]
-
-            # smvd.xyz tunnel URLs are CORS-enabled but often blocked from cloud server IPs.
-            # Redirect browser/client to fetch directly (keeps client IP, range/progress support).
-            if "smvd.xyz" in lower_u:
-                return RedirectResponse(url=fetch_url, status_code=302)
             req_headers = {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
                 "Accept": "*/*",

@@ -191,7 +191,24 @@ export const DownloadProvider: React.FC<{ children: ReactNode }> = ({ children }
 
       const downloadUrl = `${baseUrl}/api/download?url=${encodeURIComponent(url)}&quality=${encodeURIComponent(quality)}&filename=${encodeURIComponent(filename)}${referer ? `&referer=${encodeURIComponent(referer)}` : ''}`;
       
-      const response = await fetch(downloadUrl, { signal });
+      let response: Response;
+      try {
+        response = await fetch(downloadUrl, { signal });
+      } catch (fetchErr: any) {
+        // Fallback for CORS/redirect cases: trigger browser-native download
+        if (fetchErr?.name === 'AbortError') throw fetchErr;
+        const a = document.createElement('a');
+        a.href = downloadUrl;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showDownloadSuccessNotification(downloadId, finalTitle, finalThumbnail);
+        setActiveDownloads(prev => Math.max(0, prev - 1));
+        setCurrentDownloadProgress(0);
+        return;
+      }
       if (!response.ok) throw new Error('The download server is currently busy. Please try again in 30 seconds.');
 
       const reader = response.body?.getReader();
