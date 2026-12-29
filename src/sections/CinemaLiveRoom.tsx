@@ -535,51 +535,6 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   // Mobile Landscape Rotation State & Handlers
   const [isLandscapeForced, setIsLandscapeForced] = useState(false);
 
-  const handleToggleRotateLandscape = async () => {
-    try {
-      const isActive = isLandscapeForced || !!document.fullscreenElement;
-
-      if (!isActive) {
-        // 1) Enter fullscreen first
-        if (videoContainerRef.current?.requestFullscreen) {
-          await videoContainerRef.current.requestFullscreen();
-        } else if ((videoRef.current as any)?.webkitEnterFullscreen) {
-          (videoRef.current as any).webkitEnterFullscreen();
-        } else if ((videoRef.current as any)?.webkitRequestFullscreen) {
-          await (videoRef.current as any).webkitRequestFullscreen();
-        }
-
-        // 2) Then lock orientation to landscape (best effort)
-        try {
-          if ('orientation' in window.screen && (window.screen.orientation as any).lock) {
-            await (window.screen.orientation as any).lock('landscape');
-          }
-        } catch (e) {
-          console.debug('Orientation lock note:', e);
-        }
-
-        setIsLandscapeForced(true);
-      } else {
-        // Exit landscape/fullscreen
-        try {
-          if ('orientation' in window.screen && (window.screen.orientation as any).unlock) {
-            (window.screen.orientation as any).unlock();
-          }
-        } catch {}
-
-        try {
-          if (document.fullscreenElement && document.exitFullscreen) {
-            await document.exitFullscreen();
-          }
-        } catch {}
-
-        setIsLandscapeForced(false);
-      }
-    } catch (err) {
-      console.warn('Rotate/fullscreen error:', err);
-      setIsLandscapeForced(prev => !prev);
-    }
-  };
 
   // Fullscreen Toggle (with landscape lock on supported devices)
   const handleToggleFullscreen = async () => {
@@ -783,7 +738,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
     }, item.duration * 1000 + 200);
     if (broadcast) {
       try {
-        sendChat(`__emo__:${emoji}`);
+        sendChatMessage(`__emo__:${emoji}`);
       } catch (e) {
         console.warn('Failed to broadcast reaction', e);
       }
@@ -793,7 +748,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   useEffect(() => {
     for (const msg of messages) {
       const content = String((msg as any).content || '');
-      const id = String((msg as any).id || msg?._id || `${(msg as any).uid}-${(msg as any).createdAt}-${content}`);
+      const id = String((msg as any).id || (msg as any)._id || `${(msg as any).uid}-${(msg as any).createdAt}-${content}`);
       if (!id || seenReactionMsgIdsRef.current.has(id)) continue;
       if (content.startsWith('__emo__:')) {
         seenReactionMsgIdsRef.current.add(id);
