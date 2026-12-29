@@ -1287,6 +1287,17 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
             transform: 'translate(-50%, -50%) rotate(90deg)',
             transformOrigin: 'center center',
           } : undefined}
+          onClick={(e) => {
+            const target = e.target as HTMLElement;
+            if (target.closest('button, input, [role="button"], a, .no-surface-toggle')) return;
+            if (!areControlsVisible) {
+              setAreControlsVisible(true);
+              if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+              controlsTimeoutRef.current = setTimeout(() => {
+                if (!isUserScrubbing && !controlsLocked) setAreControlsVisible(false);
+              }, 2000);
+            }
+          }}
         >
            {isResolvingStream ? (
              <div className="flex flex-col items-center gap-4">
@@ -1306,7 +1317,16 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                  onPause={handleNativePause}
                  onSeeked={handleNativeSeeked}
                  onError={handleVideoError}
-                 onClick={() => {
+                 onClick={(e) => {
+                   if (!areControlsVisible) {
+                     e.stopPropagation();
+                     setAreControlsVisible(true);
+                     if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+                     controlsTimeoutRef.current = setTimeout(() => {
+                       if (!isUserScrubbing && !controlsLocked) setAreControlsVisible(false);
+                     }, 2000);
+                     return;
+                   }
                    if (controlsLocked) {
                      handlePlayerSurfaceClick();
                      return;
