@@ -36,7 +36,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { CinemaStoreModal } from './CinemaStoreModal';
 import mediaApi, { API_BASE_URL } from '../api/mediaApi';
 import { auth, db, uploadFile, logUserAction, logPaymentEvent, logInviteEvent } from '@/lib/firebase';
-import { doc, getDoc, deleteDoc, collection, query, where, getDocs, orderBy, limit, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, deleteDoc, collection, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
 import { initializePaystackPayment, verifyPaymentOnBackend } from '../api/paymentApi';
 import { CinemaLiveRoom } from './CinemaLiveRoom';
 import { setCinemaActive } from '@/lib/appLifecycle';
