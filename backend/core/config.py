@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     R2_BUCKET_ASSETS: str = os.getenv("R2_BUCKET_ASSETS", "")
     R2_BUCKET_MOVIES: str = os.getenv("R2_BUCKET_MOVIES", "")
     R2_PUBLIC_BASE_URL: str = os.getenv("R2_PUBLIC_BASE_URL", "")
-R2_MOVIES_PUBLIC_BASE_URL: str = os.getenv("R2_MOVIES_PUBLIC_BASE_URL", "")
+    R2_MOVIES_PUBLIC_BASE_URL: str = os.getenv("R2_MOVIES_PUBLIC_BASE_URL", "")
     
     # Paystack
     PAYSTACK_SECRET_KEY: str = os.getenv("PAYSTACK_SECRET_KEY", "")
