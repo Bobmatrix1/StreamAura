@@ -30,7 +30,7 @@ service cloud.firestore {
     // =================================================================
 
     match /users/{userId} {
-      allow list: if true;
+      allow list: if isAdmin();
       allow get: if isAuthenticated() && (isOwner(userId) || isAdmin());
       allow create: if isAuthenticated() && isOwner(userId) &&
         request.resource.data.get('isAdmin', false) == false &&
@@ -259,8 +259,18 @@ service cloud.firestore {
 
     match /orders/{orderId} {
       allow read, list: if isAdmin() || (isAuthenticated() && (resource.data.userId == request.auth.uid || resource.data.vendorId == request.auth.uid));
-      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
-      allow update: if isAdmin() || (isAuthenticated() && (resource.data.vendorId == request.auth.uid || resource.data.userId == request.auth.uid));
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid && request.resource.data.status == 'pending';
+      allow update: if isAdmin() || (
+        isAuthenticated() && resource.data.vendorId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.vendorId == resource.data.vendorId
+        && request.resource.data.totalAmount == resource.data.totalAmount
+      ) || (
+        isAuthenticated() && resource.data.userId == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'cancelledAt'])
+      );
       allow delete: if isAdmin();
     }
 
