@@ -45,7 +45,6 @@ import {
 import { API_BASE_URL } from '@/api/mediaApi';
 import { captureReferralFromURL, getStoredReferralCode } from '@/lib/referral';
 import { toast } from 'sonner';
-import { triggerAppUpdate } from '@/lib/appLifecycle';
 import type { ViewType } from '@/types';
 
 /**
@@ -187,24 +186,7 @@ export const AppContent: React.FC = () => {
     });
   }, [isLoading, user, capturedReferral, openAuthModal]);
 
-  // Safe Service Worker Update Notification Listener
-  useEffect(() => {
-    const handleUpdateAvailable = () => {
-      toast.info("A new update is available!", {
-        description: "StreamAura has a fresh update ready.",
-        action: {
-          label: "Update Now",
-          onClick: () => {
-            triggerAppUpdate();
-          }
-        },
-        duration: 15000,
-      });
-    };
-
-    window.addEventListener('aura_update_available', handleUpdateAvailable);
-    return () => window.removeEventListener('aura_update_available', handleUpdateAvailable);
-  }, []);
+  // Update prompts are handled by the admin-controlled AppUpdateModal (Firestore app_updates/latest).
 
   // Custom Navigation Event Listener
   useEffect(() => {

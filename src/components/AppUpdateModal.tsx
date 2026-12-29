@@ -107,15 +107,8 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({ forceOpen, onClo
     }
   }, [forceOpen]);
 
-  useEffect(() => {
-    const handleUpdateAvailable = () => {
-      setIsOpen(true);
-      setIsUpdating(false);
-    };
-
-    window.addEventListener('aura_update_available', handleUpdateAvailable);
-    return () => window.removeEventListener('aura_update_available', handleUpdateAvailable);
-  }, []);
+  // Update modal is controlled by admin-published Firestore app_updates/latest (forcePopup).
+  // SW 'aura_update_available' is intentionally not used here to avoid duplicate prompts.
 
   const effectiveData: Partial<AppUpdateData> = previewData || updateData || {};
   const version = effectiveData.version || 'v2.5.0';
