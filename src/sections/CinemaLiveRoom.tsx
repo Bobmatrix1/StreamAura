@@ -540,21 +540,37 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   const handleToggleFullscreen = async () => {
     try {
       if (!document.fullscreenElement) {
+        let enteredFullscreen = false;
         if (videoContainerRef.current?.requestFullscreen) {
           await videoContainerRef.current.requestFullscreen();
+          enteredFullscreen = true;
+        } else if ((videoContainerRef.current as any)?.webkitRequestFullscreen) {
+          await (videoContainerRef.current as any).webkitRequestFullscreen();
+          enteredFullscreen = true;
         } else if ((videoRef.current as any)?.webkitEnterFullscreen) {
           (videoRef.current as any).webkitEnterFullscreen();
-        } else if ((videoRef.current as any)?.webkitRequestFullscreen) {
-          await (videoRef.current as any).webkitRequestFullscreen();
+          enteredFullscreen = true;
+        } else if ((videoRef.current as any)?.requestFullscreen) {
+          await (videoRef.current as any).requestFullscreen();
+          enteredFullscreen = true;
         }
 
+        let locked = false;
         try {
-          if (window.screen?.orientation && (window.screen.orientation as any).lock) {
-            await (window.screen.orientation as any).lock('landscape');
-            setIsLandscapeForced(true);
+          const orientation = window.screen?.orientation as any;
+          if (orientation?.lock) {
+            await orientation.lock('landscape');
+            locked = true;
           }
         } catch {
           // Orientation lock may be unsupported; fullscreen still works.
+        }
+
+        // CSS fallback only when orientation lock is unavailable but we are in fullscreen/container mode.
+        if (!locked && enteredFullscreen && (document.fullscreenElement || window.innerWidth < 768)) {
+          setIsLandscapeForced(true);
+        } else {
+          setIsLandscapeForced(false);
         }
       } else {
         try {
