@@ -85,11 +85,10 @@ from contextlib import asynccontextmanager
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Start the periodic cleanup workers and telegram polling worker
+    # Startup: Start periodic workers and telegram polling worker.
+    # Note: cinema rooms/movies are not auto-deleted; deletion is manual only.
     from ws_sync.game_sync import start_periodic_cleanup
-    from ws_sync.room_sync import start_periodic_cinema_cleanup
     asyncio.create_task(start_periodic_cleanup())
-    asyncio.create_task(start_periodic_cinema_cleanup())
     asyncio.create_task(telegram_polling_worker())
     yield
 
