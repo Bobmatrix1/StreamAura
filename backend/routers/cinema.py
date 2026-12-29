@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Request, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from core.security import get_current_user, get_current_admin, get_optional_user
 from core.config import settings
@@ -508,6 +509,7 @@ async def get_cinema_trailer_stream_url(
 
 @router.get("/stream-url")
 async def get_cinema_stream_url(
+    request: Request,
     url: Optional[str] = None, 
     room_id: Optional[str] = None, 
     episode_index: int = 0,
@@ -524,7 +526,16 @@ async def get_cinema_stream_url(
         raise
     except Exception as e:
         print(f"Cinema stream-url error: {type(e).__name__}: {e}")
-        raise HTTPException(status_code=502, detail=f"Stream resolution failed ({type(e).__name__})")
+        origin = request.headers.get("origin")
+        return JSONResponse(
+            status_code=502,
+            content={"success": False, "error": f"Stream resolution failed ({type(e).__name__})"},
+            headers={
+                "Access-Control-Allow-Origin": origin or "*",
+                "Access-Control-Allow-Credentials": "true",
+                "Vary": "Origin",
+            },
+        )
 
 
 async def _get_cinema_stream_url_impl(
