@@ -171,7 +171,7 @@ def get_platform_financials_data(db):
         # Fetch total AuraCoins in user accounts
         total_circulation = 0
         try:
-            users_docs = db.collection("users").get()
+            users_docs = db.collection("users").limit(200).get()
             for u_doc in users_docs:
                 u_data = u_doc.to_dict() or {}
                 total_circulation += float(u_data.get("auraCoins", 0) or 0)
@@ -199,7 +199,7 @@ def get_platform_financials_data(db):
         # Historical aggregation fallback if newly initialized
         if cash_total == 0:
             try:
-                tx_docs = db.collection("transactions").where("status", "==", "completed").get()
+                tx_docs = db.collection("transactions").where("status", "==", "completed").limit(100).get()
                 for tx in tx_docs:
                     tx_dict = tx.to_dict() or {}
                     tx_type = tx_dict.get("type")

@@ -125,8 +125,15 @@ async def start_periodic_cinema_cleanup():
             
         await asyncio.sleep(600)
 
+_LAST_ACTIVITY_WRITE: dict = {}
+
+
 async def update_activity(room_id: str):
-    """Helper to update last_activity timestamp in Firestore."""
+    """Throttled last_activity write (at most once per 60s per room) to protect Firestore writes."""
+    now = time.time()
+    if now - _LAST_ACTIVITY_WRITE.get(room_id, 0) < 60:
+        return
+    _LAST_ACTIVITY_WRITE[room_id] = now
     try:
         db = firestore.client()
         db.collection("cinema_rooms").document(room_id).update({

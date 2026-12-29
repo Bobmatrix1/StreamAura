@@ -707,7 +707,10 @@ async def game_websocket_endpoint(websocket: WebSocket, game_id: str, token: str
                         "revealResult": data.get("revealResult"),
                         "participants": data.get("participants", []),
                         "playedUsers": data.get("playedUsers", []),
-                        "messages": data.get("messages", []),
+                        "messages": (await asyncio.to_thread(
+                    lambda: [d.to_dict() for d in room_ref.collection("messages")
+                             .order_by("timestamp", direction=firestore.Query.DESCENDING).limit(50).stream()]
+                ))[::-1] or data.get("messages", []),
                         "currentRound": data.get("currentRound", 1),
                         "numberOfRounds": data.get("numberOfRounds", 1),
                         "isMultipleRounds": data.get("isMultipleRounds", False),
@@ -773,8 +776,11 @@ async def game_websocket_endpoint(websocket: WebSocket, game_id: str, token: str
                     if len(state["messages"]) > 100:
                         state["messages"] = state["messages"][-100:]
                     
-                    # PERSIST TO FIRESTORE
-                    room_ref.update({"messages": state["messages"]})
+                    # Append single message doc instead of rewriting the entire array.
+                    try:
+                        room_ref.collection("messages").document(message["id"]).set(message)
+                    except Exception as chat_err:
+                        print(f"Game chat persist skipped: {type(chat_err).__name__}: {chat_err}")
                     
                     await manager.broadcast({"type": "chat", "message": message}, game_id)
 

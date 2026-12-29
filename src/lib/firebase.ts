@@ -1137,24 +1137,42 @@ export const logVisit = async (country: string, state: string = 'Unknown', devic
   } catch (error) {}
 };
 
-export const logPageEnter = async (page: string, _userId?: string): Promise<void> => {
-  if (!page) return;
+// Batched page analytics: flush at most once per 60 seconds instead of one write per navigation.
+const _pageStatsBuffer: Record<string, number> = {};
+let _pageStatsTimer: any = null;
+
+const flushPageStats = async () => {
+  const keys = Object.keys(_pageStatsBuffer);
+  if (keys.length === 0) return;
+  const payload: Record<string, any> = {};
+  for (const k of keys) {
+    payload[k] = increment(_pageStatsBuffer[k]);
+    delete _pageStatsBuffer[k];
+  }
   try {
     const statsRef = doc(db, 'system_analytics', 'global_counters');
-    await setDoc(statsRef, { 
-      [`pages.${page}.count`]: increment(1)
-    }, { merge: true });
+    await setDoc(statsRef, payload, { merge: true });
   } catch (error) {}
+};
+
+const queuePageStat = (key: string, value: number) => {
+  _pageStatsBuffer[key] = (_pageStatsBuffer[key] || 0) + value;
+  if (!_pageStatsTimer) {
+    _pageStatsTimer = setTimeout(() => {
+      _pageStatsTimer = null;
+      flushPageStats();
+    }, 60000);
+  }
+};
+
+export const logPageEnter = async (page: string, _userId?: string): Promise<void> => {
+  if (!page) return;
+  queuePageStat(`pages.${page}.count`, 1);
 };
 
 export const logPageLeave = async (page: string, timeSpentMs: number, _userId?: string): Promise<void> => {
   if (!page || timeSpentMs <= 500) return;
-  try {
-    const statsRef = doc(db, 'system_analytics', 'global_counters');
-    await setDoc(statsRef, { 
-      [`pages.${page}.totalTime`]: increment(timeSpentMs)
-    }, { merge: true });
-  } catch (error) {}
+  queuePageStat(`pages.${page}.totalTime`, Math.round(timeSpentMs));
 };
 
 export const logPageVisit = async (page: string, userId?: string, timeSpentMs?: number): Promise<void> => {
@@ -1288,20 +1306,35 @@ export const clearAllTraffic = async (): Promise<void> => {
   await batch.commit();
 };
 
+const _lastFeatureLog: Record<string, number> = {};
+
 export const logFeatureUsage = async (feature: string, userId?: string): Promise<void> => {
+  const key = `${userId || 'anonymous'}_${feature}`;
+  const now = Date.now();
+  if (now - (_lastFeatureLog[key] || 0) < 10 * 60 * 1000) return;
+  _lastFeatureLog[key] = now;
   try {
     const featureRef = collection(db, 'feature_usage');
     await addDoc(featureRef, { feature, userId: userId || 'anonymous', timestamp: serverTimestamp() });
   } catch (error) {}
 };
 
+const _lastSearchCountWrite: Record<string, number> = {};
+
 export const logSearch = async (queryText: string, type: 'movie' | 'video' | 'music' | 'series', userId?: string): Promise<void> => {
   try {
-    const searchRef = collection(db, 'searches');
-    await addDoc(searchRef, { query: queryText, type, userId: userId || 'anonymous', timestamp: serverTimestamp() });
+    // Sample 20% of searches to protect Firestore write quota at scale.
+    if (Math.random() < 0.2) {
+      const searchRef = collection(db, 'searches');
+      await addDoc(searchRef, { query: queryText, type, userId: userId || 'anonymous', timestamp: serverTimestamp() });
+    }
     if (userId && userId !== 'anonymous') {
-      const userRef = doc(db, 'users', userId);
-      await updateDoc(userRef, { searchCount: increment(1) });
+      const now = Date.now();
+      if (now - (_lastSearchCountWrite[userId] || 0) >= 5 * 60 * 1000) {
+        _lastSearchCountWrite[userId] = now;
+        const userRef = doc(db, 'users', userId);
+        await updateDoc(userRef, { searchCount: increment(1) });
+      }
     }
   } catch (error) {}
 };
@@ -1941,7 +1974,7 @@ export const getPlatformFinancials = async (): Promise<PlatformFinancials> => {
     // Get users for auraCoins circulation
     let totalCirculation = 0;
     try {
-      const usersSnap = await getDocs(collection(db, 'users'));
+      const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
       usersSnap.docs.forEach(d => {
         const u = d.data();
         totalCirculation += Number(u.auraCoins ?? u.auraCoin ?? u.bonusBalance ?? 0);
@@ -1976,7 +2009,7 @@ export const getPlatformFinancials = async (): Promise<PlatformFinancials> => {
     let cinemaCash = Number(finData.cash_from_cinema_tickets || 0);
     if (totalCash === 0) {
       try {
-        const txSnap = await getDocs(query(collection(db, 'transactions'), where('status', '==', 'completed')));
+        const txSnap = await getDocs(query(collection(db, 'transactions'), where('status', '==', 'completed'), limit(100)));
         txSnap.docs.forEach(d => {
           const t = d.data();
           if (t.type === 'purchase' || String(t.title || '').toLowerCase().includes('ticket')) {

@@ -401,7 +401,7 @@ const AdminDashboard: React.FC = () => {
   const loadHistory = async () => {
     setIsLoading(true);
     try {
-      const data = await getGlobalHistory(100);
+      const data = await getGlobalHistory(50);
       setHistory(data);
     } catch (error: any) {
       showError(error.message || 'Failed to load history');

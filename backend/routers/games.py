@@ -183,9 +183,9 @@ async def get_referred_users(user: dict = Depends(get_current_user)):
         # Fetch users referred by this UID
         try:
             from google.cloud.firestore_v1.base_query import FieldFilter
-            users_stream = db.collection("users").where(filter=FieldFilter("referredBy", "==", uid)).stream()
+            users_stream = db.collection("users").where(filter=FieldFilter("referredBy", "==", uid)).limit(50).stream()
         except Exception:
-            users_stream = db.collection("users").where("referredBy", "==", uid).stream()
+            users_stream = db.collection("users").where("referredBy", "==", uid).limit(50).stream()
         
         referred_list = []
         for u in users_stream:
