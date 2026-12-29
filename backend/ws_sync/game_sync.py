@@ -567,8 +567,7 @@ async def run_game_loop(game_id: str):
                 "playedUsers": state["playedUsers"],
                 "finishedAt": state["finishedAt"]
             })
-            # Immediate in-memory task (backup)
-            asyncio.create_task(cleanup_game_room(game_id))
+            # AUTO-DELETE DISABLED: game rooms are kept until deleted manually.
             
         await manager.broadcast({"type": "game_update", "state": state}, game_id)
         print(f"Game {game_id}: Loop completed successfully")
@@ -581,9 +580,8 @@ async def run_game_loop(game_id: str):
             manager.game_states[game_id]["is_loop_running"] = False
 
 async def cleanup_game_room(game_id: str):
-    """Background task to delete a room after 1 hour of inactivity/finish."""
-    print(f"CLEANUP: Room {game_id} scheduled for deletion in 1 hour")
-    await asyncio.sleep(3600)
+    """Disabled: game rooms are manual-delete only (kept for Firestore quota control)."""
+    return
     
     try:
         db = firestore.client()
@@ -619,9 +617,8 @@ async def cleanup_game_room(game_id: str):
         print(f"CLEANUP ERROR for {game_id}: {str(e)}")
 
 async def start_periodic_cleanup():
-    """Persistent worker to cleanup old rooms from Firestore every 10 minutes."""
-    # Delay initial execution slightly to let the server start up first without blocking
-    await asyncio.sleep(5)
+    """Disabled: periodic game room cleanup removed to save Firestore reads."""
+    return
     while True:
         try:
             print("WORKER: Running periodic room cleanup...")
