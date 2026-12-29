@@ -27,7 +27,12 @@ def generate_presigned_upload_url(bucket_name: str, object_name: str, content_ty
         return None
 
     # Return both the upload URL and the final public URL
-    public_url = f"{settings.R2_PUBLIC_BASE_URL}/{object_name}"
+    public_base = (
+        (settings.R2_MOVIES_PUBLIC_BASE_URL or settings.R2_PUBLIC_BASE_URL)
+        if bucket_name == settings.R2_BUCKET_MOVIES
+        else settings.R2_PUBLIC_BASE_URL
+    )
+    public_url = f"{(public_base or '').rstrip('/')}/{object_name}"
     return {"upload_url": response, "public_url": public_url}
 
 def initiate_multipart_upload(bucket_name: str, object_name: str, content_type: str):
@@ -119,11 +124,12 @@ def get_presigned_stream_url(key_or_url: str, bucket_name: str = None, expiratio
     # Clean query params and hash fragments
     clean = key_or_url.split("?")[0].split("#")[0].strip()
     
-    # Extract key
+    # Extract key (supports separate image and movie CDN domains)
     key = clean
-    base_url = (settings.R2_PUBLIC_BASE_URL or "").rstrip("/")
-    if base_url and base_url in clean:
-        key = clean.split(base_url)[-1].lstrip("/")
+    bases = [b.rstrip("/") for b in (settings.R2_PUBLIC_BASE_URL, settings.R2_MOVIES_PUBLIC_BASE_URL) if b]
+    matched = next((b for b in bases if b in clean), None)
+    if matched:
+        key = clean.split(matched)[-1].lstrip("/")
     elif "r2.cloudflarestorage.com" in clean:
         parts = clean.split(".r2.cloudflarestorage.com/")[-1].split("/")
         if len(parts) > 1:

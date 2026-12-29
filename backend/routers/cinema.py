@@ -66,12 +66,15 @@ def check_is_movie_manager(user: dict) -> bool:
         print(f"Error checking movie manager status: {e}")
     return False
 
+def _r2_public_bases():
+    return [b.rstrip("/") for b in (settings.R2_PUBLIC_BASE_URL, settings.R2_MOVIES_PUBLIC_BASE_URL) if b]
+
+
 def is_r2_url(url: str) -> bool:
     if not url or not isinstance(url, str):
         return False
     url = url.strip()
-    base_url = (settings.R2_PUBLIC_BASE_URL or "").rstrip("/")
-    if base_url and base_url in url:
+    if any(base_url and base_url in url for base_url in _r2_public_bases()):
         return True
     if "r2.cloudflarestorage.com" in url or "r2.dev" in url or "streamaura.site" in url:
         return True
@@ -89,10 +92,10 @@ def extract_r2_key(url: str) -> Optional[str]:
         return None
     url = url.split("?")[0].split("#")[0].strip()
     
-    # If base url configured, strip it
-    base_url = (settings.R2_PUBLIC_BASE_URL or "").rstrip("/")
-    if base_url and base_url in url:
-        key = url.split(base_url)[-1].lstrip("/")
+    # Strip whichever configured R2 CDN base matches (images or movies)
+    matched = next((b for b in _r2_public_bases() if b in url), None)
+    if matched:
+        key = url.split(matched)[-1].lstrip("/")
     else:
         # Standard URL parsing
         parsed = urllib.parse.urlparse(url)
@@ -1689,8 +1692,8 @@ async def delete_cinema_room(room_id: str, current_user = Depends(get_current_us
     try:
         # Helper to delete from movies bucket
         def del_movie(url):
-            if url and settings.R2_PUBLIC_BASE_URL in url:
-                key = url.split(f"{settings.R2_PUBLIC_BASE_URL}/")[-1]
+            if url and any(b in url for b in _r2_public_bases()):
+                key = extract_r2_key(url)
                 delete_object(settings.R2_BUCKET_MOVIES, key)
                 # Try assets too just in case of old data
                 delete_object(settings.R2_BUCKET_ASSETS, key)
@@ -1707,8 +1710,8 @@ async def delete_cinema_room(room_id: str, current_user = Depends(get_current_us
         if trailer_url: del_movie(trailer_url)
             
         # Delete poster from assets
-        if poster_url and settings.R2_PUBLIC_BASE_URL in poster_url:
-            poster_key = poster_url.split(f"{settings.R2_PUBLIC_BASE_URL}/")[-1]
+        if poster_url and any(b in poster_url for b in _r2_public_bases()):
+            poster_key = extract_r2_key(poster_url)
             delete_object(settings.R2_BUCKET_ASSETS, poster_key)
             
     except Exception as e:
