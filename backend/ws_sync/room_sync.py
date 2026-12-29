@@ -21,7 +21,7 @@ from services.redis_service import (
 router = APIRouter()
 
 async def cleanup_room_media(room_id: str):
-    """Deletes room and associated R2 media files."""
+    """Deletes room and associated R2 media files. Manual-only: never invoked by scheduled workers."""
     def _sync_cleanup():
         db = firestore.client()
         room_ref = db.collection("cinema_rooms").document(room_id)
@@ -114,9 +114,10 @@ async def start_periodic_cinema_cleanup():
                 if viewer_count == 0 and last_activity:
                     try:
                         last_act_ts = last_activity.timestamp()
-                        # If inactive for more than 24 hours
-                        if now - last_act_ts > 86400: 
-                             await cleanup_room_media(room.id)
+                        # AUTO-DELETE DISABLED: cinema rooms and movie files are kept
+                        # indefinitely unless deleted manually via the admin/host endpoints.
+                        # (Previously: if now - last_act_ts > 86400: await cleanup_room_media(room.id))
+                        _ = last_act_ts
                     except: pass
                     
         except Exception as e:

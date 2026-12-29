@@ -518,6 +518,22 @@ async def get_cinema_stream_url(
     Resolves the playable stream URL for a cinema room or video file with strict authorization.
     Generates high-speed, secure Cloudflare R2 presigned download URLs for movies and series episodes.
     """
+    try:
+        return await _get_cinema_stream_url_impl(url, room_id, episode_index, trailer, user)
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Cinema stream-url error: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=502, detail=f"Stream resolution failed ({type(e).__name__})")
+
+
+async def _get_cinema_stream_url_impl(
+    url: Optional[str] = None, 
+    room_id: Optional[str] = None, 
+    episode_index: int = 0,
+    trailer: bool = False,
+    user: dict = Depends(get_current_user)
+):
     target_url = url
     db = get_db()
     uid = user.get("uid")
@@ -534,7 +550,7 @@ async def get_cinema_stream_url(
             target_url = room_data.get("trailer_url")
         else:
             # 1. Check if user is banned
-            if room_data.get("bannedUsers", {}).get(uid):
+            if (room_data.get("bannedUsers") or {}).get(uid):
                 raise HTTPException(status_code=403, detail="You are banned from this cinema room.")
 
             # 2. Access Verification for Paid Rooms
@@ -564,7 +580,7 @@ async def get_cinema_stream_url(
                             raise HTTPException(status_code=403, detail="Access denied. Private screening invitation required.")
 
             if room_data.get("content_type") == "series":
-                episodes = room_data.get("episodes", [])
+                episodes = room_data.get("episodes") or []
                 if 0 <= episode_index < len(episodes):
                     target_url = episodes[episode_index].get("url")
                 elif episodes:
@@ -1512,7 +1528,7 @@ async def get_agora_token(request: AgoraTokenRequest, user: dict = Depends(get_c
     room_data = room_doc.to_dict()
 
     # 1. Check if banned
-    if room_data.get("bannedUsers", {}).get(uid):
+    if (room_data.get("bannedUsers") or {}).get(uid):
         raise HTTPException(status_code=403, detail="You are banned from this room.")
 
     # 2. Check Paid Room Access
