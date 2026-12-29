@@ -747,7 +747,7 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
 
   const [rooms, setRooms] = useState<any[]>([]);
 
-  // Rooms list: bounded refresh every 3 minutes instead of a continuous listener.
+  // Rooms list: bounded refresh every 10 minutes instead of a continuous listener.
   useEffect(() => {
     let active = true;
     const q = query(collection(db, 'cinema_rooms'), orderBy('created_at', 'desc'), limit(12));
@@ -760,7 +760,7 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
       }
     };
     loadRooms();
-    const timer = setInterval(loadRooms, 3 * 60 * 1000);
+    const timer = setInterval(loadRooms, 10 * 60 * 1000);
     return () => { active = false; clearInterval(timer); };
   }, []);
 
