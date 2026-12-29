@@ -176,19 +176,24 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   // Fullscreen State Listener
   useEffect(() => {
     const handleFullscreenChange = () => {
-      const fs = Boolean(document.fullscreenElement);
+      const fs = Boolean(
+        document.fullscreenElement ||
+        (document as any).webkitFullscreenElement ||
+        (document as any).mozFullScreenElement ||
+        (document as any).msFullscreenElement
+      );
       setIsFullscreen(fs);
       if (fs) {
         setAreControlsVisible(false);
         if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
       } else {
+        setIsFullscreen(false);
         setIsLandscapeForced(false);
         setControlsLocked(false);
         setAreControlsVisible(true);
         try {
-          if ('orientation' in window.screen && (window.screen.orientation as any).unlock) {
-            (window.screen.orientation as any).unlock();
-          }
+          const orientation = window.screen?.orientation as any;
+          if (orientation?.unlock) orientation.unlock();
         } catch {}
       }
     };
@@ -536,23 +541,27 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   const [isLandscapeForced, setIsLandscapeForced] = useState(false);
 
 
-  // Fullscreen Toggle (with landscape lock on supported devices)
+  const isCinemaFullscreenActive = isFullscreen || isLandscapeForced;
+
+  // Fullscreen Toggle (with landscape lock on supported devices / PWA fallback)
   const handleToggleFullscreen = async () => {
     try {
-      if (!document.fullscreenElement) {
+      const isActive = isCinemaFullscreenActive || !!document.fullscreenElement || isLandscapeForced;
+      if (!isActive) {
         let enteredFullscreen = false;
-        if (videoContainerRef.current?.requestFullscreen) {
-          await videoContainerRef.current.requestFullscreen();
-          enteredFullscreen = true;
-        } else if ((videoContainerRef.current as any)?.webkitRequestFullscreen) {
-          await (videoContainerRef.current as any).webkitRequestFullscreen();
-          enteredFullscreen = true;
-        } else if ((videoRef.current as any)?.webkitEnterFullscreen) {
-          (videoRef.current as any).webkitEnterFullscreen();
-          enteredFullscreen = true;
-        } else if ((videoRef.current as any)?.requestFullscreen) {
-          await (videoRef.current as any).requestFullscreen();
-          enteredFullscreen = true;
+        try {
+          if (videoContainerRef.current?.requestFullscreen) {
+            await videoContainerRef.current.requestFullscreen();
+            enteredFullscreen = true;
+          } else if ((videoContainerRef.current as any)?.webkitRequestFullscreen) {
+            await (videoContainerRef.current as any).webkitRequestFullscreen();
+            enteredFullscreen = true;
+          } else if ((videoRef.current as any)?.requestFullscreen) {
+            await (videoRef.current as any).requestFullscreen();
+            enteredFullscreen = true;
+          }
+        } catch {
+          // Some mobile browsers (notably iOS Safari) reject container fullscreen.
         }
 
         let locked = false;
@@ -563,30 +572,45 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
             locked = true;
           }
         } catch {
-          // Orientation lock may be unsupported; fullscreen still works.
+          // Orientation lock may be unsupported.
         }
 
-        // CSS fallback only when orientation lock is unavailable but we are in fullscreen/container mode.
-        if (!locked && enteredFullscreen && (document.fullscreenElement || window.innerWidth < 768)) {
+        // iOS/PWA fallback: use StreamAura's own landscape fullscreen mode when native lock is unavailable.
+        if (!locked) {
           setIsLandscapeForced(true);
         } else {
           setIsLandscapeForced(false);
         }
+
+        setIsFullscreen(enteredFullscreen || !!document.fullscreenElement);
+        setAreControlsVisible(false);
+        if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
       } else {
         try {
-          if (window.screen?.orientation && (window.screen.orientation as any).unlock) {
-            (window.screen.orientation as any).unlock();
+          const orientation = window.screen?.orientation as any;
+          if (orientation?.unlock) {
+            orientation.unlock();
           }
         } catch {
           // ignore
         }
-        if (document.exitFullscreen) {
-          await document.exitFullscreen();
+        try {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            await document.exitFullscreen();
+          } else if ((document as any).webkitFullscreenElement && (document as any).webkitExitFullscreen) {
+            await (document as any).webkitExitFullscreen();
+          }
+        } catch {
+          // ignore
         }
         setIsLandscapeForced(false);
+        setIsFullscreen(false);
+        setAreControlsVisible(true);
       }
     } catch (err) {
       console.warn('Fullscreen error:', err);
+      // Last-resort fallback: toggle pseudo fullscreen so the button still works.
+      setIsLandscapeForced((prev) => !prev);
     }
   };
 
@@ -1233,9 +1257,9 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                  size="icon" 
                  onClick={handleToggleFullscreen} 
                  className="text-white/90 hover:text-white hover:bg-white/10 rounded-full h-9 w-9 border border-white/10 bg-black/20 backdrop-blur-md"
-                 title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+                 title={isCinemaFullscreenActive ? "Exit Fullscreen" : "Fullscreen"}
                >
-                  {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+                  {isCinemaFullscreenActive ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
                </Button>
                {canControl && (
                   <Button variant="ghost" size="icon" onClick={() => setShowSettings(true)} className="text-white/90 hover:text-white hover:bg-white/10 rounded-full hidden md:flex h-9 w-9 border border-white/10 bg-black/20 backdrop-blur-md">
@@ -1253,8 +1277,16 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
         <div 
           ref={videoContainerRef}
           className={`flex-1 bg-black flex items-center justify-center relative overflow-hidden group transition-all duration-300 ${
-            isLandscapeForced ? 'fixed inset-0 z-[600] w-full h-full' : ''
+            isLandscapeForced ? 'fixed z-[1200] bg-black' : ''
           }`}
+          style={isLandscapeForced ? {
+            top: '50%',
+            left: '50%',
+            width: '100dvh',
+            height: '100dvw',
+            transform: 'translate(-50%, -50%) rotate(90deg)',
+            transformOrigin: 'center center',
+          } : undefined}
         >
            {isResolvingStream ? (
              <div className="flex flex-col items-center gap-4">
@@ -1266,9 +1298,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                <video
                  key={currentVideoSrc}
                  ref={videoRef}
-                 className={`w-full h-full object-contain cursor-pointer transition-transform duration-300 ${
-                   isLandscapeForced ? 'rotate-90 md:rotate-0 scale-125 md:scale-100' : ''
-                 }`}
+                 className="w-full h-full object-contain cursor-pointer"
                  playsInline
                  onTimeUpdate={handleNativeTimeUpdate}
                  onLoadedMetadata={handleNativeLoadedMetadata}
@@ -1281,7 +1311,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                      handlePlayerSurfaceClick();
                      return;
                    }
-                   if (document.fullscreenElement) {
+                   if (document.fullscreenElement || isCinemaFullscreenActive) {
                      handlePlayerSurfaceClick();
                      return;
                    }
@@ -1417,7 +1447,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
 
                  {/* Control Action Buttons */}
                  <div className="flex flex-col gap-2.5">
-                    {isFullscreen ? (
+                    {isCinemaFullscreenActive ? (
                       <div className="flex flex-col items-center gap-2">
                         <div className="flex items-center justify-center gap-8 sm:gap-10 w-full">
                           {canControl ? (
