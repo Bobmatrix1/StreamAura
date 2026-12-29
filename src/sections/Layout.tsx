@@ -101,6 +101,7 @@ const Layout: React.FC<LayoutProps> = ({
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const [isCinemaRoomActive, setIsCinemaRoomActive] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(() => {
     return localStorage.getItem('aura_sidebar_collapsed') === 'true';
   });
@@ -112,6 +113,15 @@ const Layout: React.FC<LayoutProps> = ({
       return next;
     });
   };
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ active?: boolean }>).detail;
+      setIsCinemaRoomActive(Boolean(detail?.active));
+    };
+    window.addEventListener('cinema:room', handler as EventListener);
+    return () => window.removeEventListener('cinema:room', handler as EventListener);
+  }, []);
 
   const mainRef = React.useRef<HTMLElement>(null);
 
@@ -586,6 +596,7 @@ const Layout: React.FC<LayoutProps> = ({
       </AnimatePresence>
 
       {/* Mobile Bottom Nav (Liquid Glass) */}
+      {!isCinemaRoomActive && !isMobileMenuOpen && (
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[1000] px-4 pb-[max(env(safe-area-inset-bottom),0.9rem)] pt-1 pointer-events-none">
         <div className="pointer-events-auto mx-auto max-w-[360px] rounded-[26px] border border-white/20 dark:border-white/10 bg-white/35 dark:bg-black/25 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_8px_32px_rgba(0,0,0,0.18)] px-2 py-2">
           <div className="flex items-center justify-around gap-0.5">
@@ -629,6 +640,7 @@ const Layout: React.FC<LayoutProps> = ({
           </div>
         </div>
       </nav>
+      )}
     </div>
   );
 };

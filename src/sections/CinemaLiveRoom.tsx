@@ -27,7 +27,9 @@ import {
   VolumeX,
   Share2,
   Radio,
-  Copy
+  Copy,
+  Lock,
+  Unlock
 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
@@ -94,6 +96,8 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [activeReactionId, setActiveReactionId] = useState<string | null>(null);
+  const [floatingReactions, setFloatingReactions] = useState<{ id: string; emoji: string; left: number; duration: number; drift: number }[]>([]);
+  const seenReactionMsgIdsRef = useRef<Set<string>>(new Set());
   const [showSettings, setShowSettings] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -106,6 +110,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   const [isUserScrubbing, setIsUserScrubbing] = useState(false);
   const [scrubTime, setScrubTime] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [controlsLocked, setControlsLocked] = useState(false);
   const [volume, setVolume] = useState(1);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
   const [areControlsVisible, setAreControlsVisible] = useState(true);
@@ -173,8 +178,13 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
     const handleFullscreenChange = () => {
       const fs = Boolean(document.fullscreenElement);
       setIsFullscreen(fs);
-      if (!fs) {
+      if (fs) {
+        setAreControlsVisible(false);
+        if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+      } else {
         setIsLandscapeForced(false);
+        setControlsLocked(false);
+        setAreControlsVisible(true);
         try {
           if ('orientation' in window.screen && (window.screen.orientation as any).unlock) {
             (window.screen.orientation as any).unlock();
@@ -407,7 +417,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
       if (videoRef.current && !videoRef.current.paused) {
         syncPlayback('play', videoRef.current.currentTime);
       }
-    }, 5000);
+    }, 2000);
 
     return () => clearInterval(interval);
   }, [canControl, syncPlayback]);
@@ -571,7 +581,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
     }
   };
 
-  // Fullscreen Toggle
+  // Fullscreen Toggle (with landscape lock on supported devices)
   const handleToggleFullscreen = async () => {
     try {
       if (!document.fullscreenElement) {
@@ -579,11 +589,30 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
           await videoContainerRef.current.requestFullscreen();
         } else if ((videoRef.current as any)?.webkitEnterFullscreen) {
           (videoRef.current as any).webkitEnterFullscreen();
+        } else if ((videoRef.current as any)?.webkitRequestFullscreen) {
+          await (videoRef.current as any).webkitRequestFullscreen();
+        }
+
+        try {
+          if (window.screen?.orientation && (window.screen.orientation as any).lock) {
+            await (window.screen.orientation as any).lock('landscape');
+            setIsLandscapeForced(true);
+          }
+        } catch {
+          // Orientation lock may be unsupported; fullscreen still works.
         }
       } else {
+        try {
+          if (window.screen?.orientation && (window.screen.orientation as any).unlock) {
+            (window.screen.orientation as any).unlock();
+          }
+        } catch {
+          // ignore
+        }
         if (document.exitFullscreen) {
           await document.exitFullscreen();
         }
+        setIsLandscapeForced(false);
       }
     } catch (err) {
       console.warn('Fullscreen error:', err);
@@ -701,14 +730,80 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
 
   // Autohide Controls on Inactivity
   const handleMouseMoveControls = () => {
+    if (controlsLocked) {
+      setAreControlsVisible(true);
+      if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+      controlsTimeoutRef.current = setTimeout(() => setAreControlsVisible(false), 2000);
+      return;
+    }
     setAreControlsVisible(true);
     if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
     controlsTimeoutRef.current = setTimeout(() => {
-      if (roomState?.status === 'playing' && !isUserScrubbing) {
+      if (!isUserScrubbing) {
         setAreControlsVisible(false);
       }
-    }, 4000);
+    }, 2000);
   };
+
+  const handlePlayerSurfaceClick = () => {
+    if (controlsLocked) {
+      setAreControlsVisible((prev) => {
+        const next = !prev;
+        if (next) {
+          if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+          controlsTimeoutRef.current = setTimeout(() => setAreControlsVisible(false), 2000);
+        }
+        return next;
+      });
+      return;
+    }
+    setAreControlsVisible((prev) => {
+      const next = !prev;
+      if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+      if (next) {
+        controlsTimeoutRef.current = setTimeout(() => {
+          if (!isUserScrubbing) setAreControlsVisible(false);
+        }, 2000);
+      }
+      return next;
+    });
+  };
+
+  const spawnFloatingEmoji = (emoji: string, broadcast = false) => {
+    const item = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      emoji,
+      left: 10 + Math.random() * 80,
+      duration: 2.2 + Math.random() * 1.2,
+      drift: (Math.random() - 0.5) * 80,
+    };
+    setFloatingReactions((prev) => [...prev.slice(-24), item]);
+    window.setTimeout(() => {
+      setFloatingReactions((prev) => prev.filter((r) => r.id !== item.id));
+    }, item.duration * 1000 + 200);
+    if (broadcast) {
+      try {
+        sendChat(`__emo__:${emoji}`);
+      } catch (e) {
+        console.warn('Failed to broadcast reaction', e);
+      }
+    }
+  };
+
+  useEffect(() => {
+    for (const msg of messages) {
+      const content = String((msg as any).content || '');
+      const id = String((msg as any).id || msg?._id || `${(msg as any).uid}-${(msg as any).createdAt}-${content}`);
+      if (!id || seenReactionMsgIdsRef.current.has(id)) continue;
+      if (content.startsWith('__emo__:')) {
+        seenReactionMsgIdsRef.current.add(id);
+        const emoji = content.replace('__emo__:', '').trim() || '👍';
+        spawnFloatingEmoji(emoji, false);
+      }
+    }
+  }, [messages]);
+
+  const visibleMessages = messages.filter((m: any) => !String(m?.content || '').startsWith('__emo__:'));
 
   // Chat Sending
   const handleSendMessage = (e: React.FormEvent) => {
@@ -1128,56 +1223,58 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
         className="flex-1 flex flex-col relative h-full min-h-0 bg-black overflow-hidden"
       >
         {/* Top Header Overlay */}
-        <div className={`absolute top-0 left-0 right-0 z-50 p-4 bg-gradient-to-b from-black/90 via-black/40 to-transparent flex items-center justify-between transition-opacity duration-300 pointer-events-none ${areControlsVisible ? 'opacity-100' : 'opacity-0'}`}>
-          <div className="flex items-center gap-3 pointer-events-auto">
-            <Button variant="ghost" size="icon" onClick={onLeave} className="text-white hover:bg-white/10 rounded-full h-9 w-9">
-               <LogOut className="w-5 h-5 rotate-180" />
-            </Button>
-            <div>
-              <h2 className="text-white font-black uppercase text-sm tracking-tight line-clamp-1">{roomData?.room_name}</h2>
-              <div className="flex items-center gap-2">
-                <p className="text-white/60 text-[10px] font-bold uppercase tracking-widest flex items-center gap-1.5">
-                  <Crown className={`w-3 h-3 ${isHost ? 'text-amber-500' : 'text-blue-500'}`} />
-                  {roomData?.host_name}'s Theater
+        <div className={`absolute top-0 left-0 right-0 z-50 p-3 md:p-4 bg-gradient-to-b from-black/90 via-black/45 to-transparent transition-opacity duration-300 pointer-events-none ${(areControlsVisible && !controlsLocked) ? 'opacity-100' : 'opacity-0'}`}>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 pointer-events-auto min-w-0">
+              <Button variant="ghost" size="icon" onClick={onLeave} className="text-white/90 hover:text-white hover:bg-white/10 rounded-full h-9 w-9 shrink-0 border border-white/10 bg-black/20 backdrop-blur-md">
+                 <LogOut className="w-4 h-4 rotate-180" />
+              </Button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h2 className="text-white font-semibold text-sm md:text-base tracking-tight truncate">{roomData?.room_name}</h2>
+                  {isSeries && (
+                    <Badge className="bg-purple-600/90 text-[9px] font-semibold h-5 px-2 border-none shrink-0">Series</Badge>
+                  )}
+                  {isFreeRoom && (
+                    <Badge variant="outline" className="text-[9px] font-semibold h-5 px-2 border-white/20 text-white/70 bg-black/20 shrink-0">Free Room</Badge>
+                  )}
+                </div>
+                <p className="text-white/65 text-[10px] md:text-[11px] font-medium tracking-wide flex items-center gap-1.5 truncate">
+                  <Crown className={`w-3 h-3 shrink-0 ${isHost ? 'text-amber-400' : 'text-sky-400'}`} />
+                  <span className="truncate">{roomData?.host_name}'s theater</span>
                 </p>
-                {isSeries && (
-                   <Badge className="bg-purple-600 text-[8px] font-black h-4 px-1.5 border-none">SERIES</Badge>
-                )}
-                {isFreeRoom && (
-                   <Badge variant="outline" className="text-[8px] font-black h-4 px-1.5 border-white/20 text-white/40">FREE ROOM</Badge>
-                )}
               </div>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2 md:gap-3 pointer-events-auto">
-             {isSeries && (
-                <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full bg-purple-600/20 border border-purple-500/30 backdrop-blur-md">
-                   <Tv className="w-3.5 h-3.5 text-purple-400" />
-                   <span className="text-[10px] font-black text-white">{currentEpTitle}</span>
-                </div>
-             )}
-             <div className="flex items-center gap-1.5 md:gap-2 px-2.5 md:px-3 py-1 md:py-1.5 rounded-full bg-white/5 border border-white/10 backdrop-blur-md">
-                <Users className="w-3.5 h-3.5 text-rose-500" />
-                <span className="text-[9px] md:text-[10px] font-black text-white">{Math.max(viewers, 1)} {Math.max(viewers, 1) === 1 ? 'VIEWER' : 'VIEWERS'}</span>
-             </div>
-             <Button 
-               variant="ghost" 
-               size="icon" 
-               onClick={handleToggleRotateLandscape} 
-               className="text-white hover:bg-white/10 rounded-full h-8 w-8 md:h-9 md:w-9"
-               title={isLandscapeForced ? "Restore Portrait" : "Rotate to Landscape"}
-             >
-                <RotateCw className={`w-4 h-4 text-amber-400 transition-transform ${isLandscapeForced ? 'rotate-90' : ''}`} />
-             </Button>
-             {canControl && (
-                <Button variant="ghost" size="icon" onClick={() => setShowSettings(true)} className="text-white hover:bg-white/10 rounded-full hidden md:flex h-9 w-9">
-                   <Settings className="w-4 h-4" />
-                </Button>
-             )}
-             <Button variant="ghost" size="icon" onClick={() => setIsMobileMenuOpen(true)} className="md:hidden text-white hover:bg-white/10 rounded-full h-9 w-9">
-                <Menu className="w-5 h-5" />
-             </Button>
+            <div className="flex items-center gap-2 md:gap-2.5 pointer-events-auto shrink-0">
+               {isSeries && (
+                  <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/35 border border-white/10 backdrop-blur-md max-w-[260px]">
+                     <Tv className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+                     <span className="text-[10px] font-medium text-white/90 truncate">{currentEpTitle}</span>
+                  </div>
+               )}
+               <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-black/35 border border-white/10 backdrop-blur-md">
+                  <Users className="w-3.5 h-3.5 text-rose-400" />
+                  <span className="text-[10px] font-semibold text-white/90">{Math.max(viewers, 1)} {Math.max(viewers, 1) === 1 ? 'viewer' : 'viewers'}</span>
+               </div>
+               <Button 
+                 variant="ghost" 
+                 size="icon" 
+                 onClick={handleToggleFullscreen} 
+                 className="text-white/90 hover:text-white hover:bg-white/10 rounded-full h-9 w-9 border border-white/10 bg-black/20 backdrop-blur-md"
+                 title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+               >
+                  {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+               </Button>
+               {canControl && (
+                  <Button variant="ghost" size="icon" onClick={() => setShowSettings(true)} className="text-white/90 hover:text-white hover:bg-white/10 rounded-full hidden md:flex h-9 w-9 border border-white/10 bg-black/20 backdrop-blur-md">
+                     <Settings className="w-4 h-4" />
+                  </Button>
+               )}
+               <Button variant="ghost" size="icon" onClick={() => setIsMobileMenuOpen(true)} className="md:hidden text-white/90 hover:text-white hover:bg-white/10 rounded-full h-9 w-9 border border-white/10 bg-black/20 backdrop-blur-md">
+                  <Menu className="w-5 h-5" />
+               </Button>
+            </div>
           </div>
         </div>
 
@@ -1209,8 +1306,16 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                  onSeeked={handleNativeSeeked}
                  onError={handleVideoError}
                  onClick={() => {
+                   if (controlsLocked) {
+                     handlePlayerSurfaceClick();
+                     return;
+                   }
+                   if (document.fullscreenElement) {
+                     handlePlayerSurfaceClick();
+                     return;
+                   }
                    if (canControl) handleHostPlayPause();
-                   else setAreControlsVisible(prev => !prev);
+                   else handlePlayerSurfaceClick();
                  }}
                >
                  <source src={currentVideoSrc} type="video/mp4" />
@@ -1278,9 +1383,25 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
              </div>
            )}
 
+           {/* Controls Lock Overlay */}
+           {controlsLocked && (
+             <div className="absolute inset-0 z-50 pointer-events-none">
+               <div className={`absolute top-4 right-4 pointer-events-auto transition-opacity duration-300 ${areControlsVisible ? 'opacity-100' : 'opacity-0'}`}>
+                 <button
+                   onClick={() => setControlsLocked(false)}
+                   className="flex items-center gap-2 px-3 py-2 rounded-full bg-black/55 border border-white/15 text-white backdrop-blur-md shadow-lg hover:bg-black/70 transition-colors"
+                   title="Unlock controls"
+                 >
+                   <Lock className="w-4 h-4 text-amber-300" />
+                   <span className="text-[11px] font-semibold">Tap to unlock</span>
+                 </button>
+               </div>
+             </div>
+           )}
+
            {/* Professional Custom Control Bar */}
-           <div className={`absolute bottom-0 left-0 right-0 p-4 md:p-6 bg-gradient-to-t from-black/95 via-black/70 to-transparent transition-opacity duration-300 z-40 ${areControlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
-              <div className="flex flex-col gap-3 max-w-5xl mx-auto">
+           <div className={`absolute bottom-0 left-0 right-0 p-2 sm:p-3 md:p-5 bg-gradient-to-t from-black/95 via-black/70 to-transparent transition-opacity duration-300 z-40 ${(areControlsVisible && !controlsLocked) ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+              <div className="flex flex-col gap-3 max-w-5xl mx-auto w-full rounded-2xl border border-white/10 bg-black/30 backdrop-blur-md p-2.5 sm:p-3 md:p-4 shadow-[0_8px_30px_rgba(0,0,0,0.35)] overflow-hidden">
                  {/* Next Episode Button for Series */}
                  {isSeries && canControl && (
                     <div className="flex justify-center">
@@ -1324,162 +1445,277 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                  </div>
 
                  {/* Control Action Buttons */}
-                 <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3 md:gap-4">
-                       {canControl ? (
-                         <>
-                           <button 
-                             onClick={() => handleHostPlayPause()}
-                             className="w-10 h-10 rounded-full bg-primary hover:bg-primary/90 text-white flex items-center justify-center shadow-lg shadow-primary/30 transition-transform active:scale-95"
-                             title={roomState?.status === 'playing' ? 'Pause Theater' : 'Play Theater'}
-                           >
-                              {roomState?.status === 'playing' ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
-                           </button>
+                 <div className="flex flex-col gap-2.5">
+                    {isFullscreen ? (
+                      <div className="flex flex-col items-center gap-2">
+                        <div className="flex items-center justify-center gap-8 sm:gap-10 w-full">
+                          {canControl ? (
+                            <button
+                              onClick={() => handleSkipTime(-10)}
+                              className="h-12 w-12 shrink-0 rounded-full text-white/90 hover:text-white hover:bg-white/10 transition-colors inline-flex flex-col items-center justify-center"
+                              title="Rewind 10 seconds"
+                            >
+                              <RotateCcw className="w-7 h-7" />
+                              <span className="text-[10px] leading-none mt-0.5 font-semibold">10</span>
+                            </button>
+                          ) : <div className="w-12 h-12" />}
 
-                           <button 
-                             onClick={() => handleSkipTime(-10)} 
-                             className="p-2 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-colors"
-                             title="Rewind 10 seconds"
-                           >
-                              <RotateCcw className="w-4 h-4" />
-                           </button>
+                          {canControl ? (
+                            <button
+                              onClick={() => handleHostPlayPause()}
+                              className="w-14 h-14 shrink-0 aspect-square rounded-full bg-white text-black hover:scale-105 inline-flex items-center justify-center shadow-lg transition-transform active:scale-95"
+                              title={roomState?.status === 'playing' ? 'Pause Theater' : 'Play Theater'}
+                            >
+                              {roomState?.status === 'playing' ? <Pause className="w-6 h-6 fill-current" /> : <Play className="w-6 h-6 fill-current ml-0.5" />}
+                            </button>
+                          ) : (
+                            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10 shrink-0">
+                              <Radio className="w-3.5 h-3.5 text-rose-500 animate-pulse" />
+                              <span className="text-[10px] font-semibold tracking-wide text-white/75">Synced</span>
+                            </div>
+                          )}
 
-                           <button 
-                             onClick={() => handleSkipTime(10)} 
-                             className="p-2 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-colors"
-                             title="Forward 10 seconds"
-                           >
-                              <RotateCw className="w-4 h-4" />
-                           </button>
-                         </>
-                       ) : (
-                         <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10">
-                            <Radio className="w-3.5 h-3.5 text-rose-500 animate-pulse" />
-                            <span className="text-[9px] font-black uppercase tracking-widest text-white/70">Synced with Host</span>
+                          {canControl ? (
+                            <button
+                              onClick={() => handleSkipTime(10)}
+                              className="h-12 w-12 shrink-0 rounded-full text-white/90 hover:text-white hover:bg-white/10 transition-colors inline-flex flex-col items-center justify-center"
+                              title="Forward 10 seconds"
+                            >
+                              <RotateCw className="w-7 h-7" />
+                              <span className="text-[10px] leading-none mt-0.5 font-semibold">10</span>
+                            </button>
+                          ) : <div className="w-12 h-12" />}
+                        </div>
+
+                        <button
+                          onClick={() => {
+                            requestSync();
+                            if (videoRef.current && roomState) {
+                              isProgrammaticUpdateRef.current = true;
+                              const v = videoRef.current;
+                              if (typeof roomState.movieTime === 'number') v.currentTime = roomState.movieTime;
+                              if (roomState.status === 'playing') v.play().catch(() => {});
+                              else v.pause();
+                              setTimeout(() => { isProgrammaticUpdateRef.current = false; }, 350);
+                            }
+                            toast.success(isOutOfSync ? 'Syncing to host playback...' : 'Already in sync');
+                          }}
+                          className={`h-8 px-3 rounded-full border transition-colors text-[10px] font-semibold tracking-wide shrink-0 ${
+                            isOutOfSync
+                              ? 'bg-amber-500/15 border-amber-500/35 text-amber-300 hover:bg-amber-500/25'
+                              : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
+                          }`}
+                          title={isOutOfSync ? 'Sync now' : 'In sync'}
+                        >
+                          {isOutOfSync ? 'Not in sync' : 'In sync'}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2">
+                         <div className="flex items-center justify-start min-w-[44px]">
+                           {canControl ? (
+                             <button
+                               onClick={() => handleHostPlayPause()}
+                               className="w-11 h-11 shrink-0 aspect-square rounded-full bg-primary hover:bg-primary/90 text-white inline-flex items-center justify-center shadow-lg shadow-primary/30 transition-transform active:scale-95"
+                               title={roomState?.status === 'playing' ? 'Pause Theater' : 'Play Theater'}
+                             >
+                                {roomState?.status === 'playing' ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+                             </button>
+                           ) : (
+                             <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10 shrink-0">
+                                <Radio className="w-3.5 h-3.5 text-rose-500 animate-pulse" />
+                                <span className="text-[10px] font-semibold tracking-wide text-white/75">Synced</span>
+                             </div>
+                           )}
                          </div>
-                       )}
 
-                       <button
-                         onClick={() => {
-                           requestSync();
-                           if (videoRef.current && roomState) {
-                             isProgrammaticUpdateRef.current = true;
-                             const v = videoRef.current;
-                             if (typeof roomState.movieTime === 'number') v.currentTime = roomState.movieTime;
-                             if (roomState.status === 'playing') v.play().catch(() => {});
-                             else v.pause();
-                             setTimeout(() => { isProgrammaticUpdateRef.current = false; }, 350);
-                           }
-                           toast.success(isOutOfSync ? 'Syncing to host playback...' : 'Already in sync');
-                         }}
-                         className={`px-3 py-2 rounded-xl border transition-colors text-[10px] font-black uppercase tracking-widest ${
-                           isOutOfSync
-                             ? 'bg-red-500/20 border-red-500/40 text-red-400 hover:bg-red-500/30'
-                             : 'bg-blue-500/20 border-blue-500/40 text-blue-400 hover:bg-blue-500/30'
-                         }`}
-                         title={isOutOfSync ? 'Sync now' : 'In sync'}
-                       >
-                         {isOutOfSync ? 'Sync Now' : 'In Sync'}
-                       </button>
+                         <div className="flex items-center justify-center gap-2 sm:gap-3 min-w-0">
+                           {canControl && (
+                             <button
+                               onClick={() => handleSkipTime(-10)}
+                               className="h-11 w-10 shrink-0 rounded-xl text-white/75 hover:text-white hover:bg-white/10 transition-colors inline-flex flex-col items-center justify-center border border-white/10 bg-white/5"
+                               title="Rewind 10 seconds"
+                             >
+                                <RotateCcw className="w-4 h-4" />
+                                <span className="text-[9px] leading-none mt-0.5 font-semibold">10</span>
+                             </button>
+                           )}
 
-                       {/* Local Volume Slider */}
-                       <div className="flex items-center gap-2 group/vol">
-                          <button onClick={handleToggleAudioMute} className="text-white/70 hover:text-white p-1.5">
-                             {isAudioMuted || volume === 0 ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
+                           <button
+                             onClick={() => {
+                               requestSync();
+                               if (videoRef.current && roomState) {
+                                 isProgrammaticUpdateRef.current = true;
+                                 const v = videoRef.current;
+                                 if (typeof roomState.movieTime === 'number') v.currentTime = roomState.movieTime;
+                                 if (roomState.status === 'playing') v.play().catch(() => {});
+                                 else v.pause();
+                                 setTimeout(() => { isProgrammaticUpdateRef.current = false; }, 350);
+                               }
+                               toast.success(isOutOfSync ? 'Syncing to host playback...' : 'Already in sync');
+                             }}
+                             className={`h-9 px-2.5 rounded-xl border transition-colors text-[10px] font-semibold tracking-wide shrink-0 ${
+                               isOutOfSync
+                                 ? 'bg-amber-500/15 border-amber-500/35 text-amber-300 hover:bg-amber-500/25'
+                                 : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
+                             }`}
+                             title={isOutOfSync ? 'Sync now' : 'In sync'}
+                           >
+                             {isOutOfSync ? 'Not in sync' : 'In sync'}
+                           </button>
+
+                           {canControl && (
+                             <button
+                               onClick={() => handleSkipTime(10)}
+                               className="h-11 w-10 shrink-0 rounded-xl text-white/75 hover:text-white hover:bg-white/10 transition-colors inline-flex flex-col items-center justify-center border border-white/10 bg-white/5"
+                               title="Forward 10 seconds"
+                             >
+                                <RotateCw className="w-4 h-4" />
+                                <span className="text-[9px] leading-none mt-0.5 font-semibold">10</span>
+                             </button>
+                           )}
+                         </div>
+
+                         <div className="min-w-[44px]" />
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2">
+                       <div className="flex items-center gap-2 min-w-0">
+                          <button
+                            onClick={handleToggleAudioMute}
+                            className={`h-9 flex items-center gap-1.5 px-2.5 rounded-xl border transition-all shrink-0 ${
+                              isAudioMuted || volume === 0
+                                ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                                : 'bg-white/5 border-white/10 text-white/80 hover:text-white hover:bg-white/10'
+                            }`}
+                            title={isAudioMuted || volume === 0 ? 'Unmute' : 'Mute'}
+                          >
+                             {isAudioMuted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                             <span className={`hidden sm:inline text-[10px] font-semibold tracking-wide ${isAudioMuted || volume === 0 ? 'text-rose-400' : ''}`}>
+                               {isAudioMuted || volume === 0 ? 'Muted' : 'Mute'}
+                             </span>
                           </button>
-                          <input 
+                          <input
                             type="range"
                             min={0}
                             max={1}
                             step={0.05}
                             value={isAudioMuted ? 0 : volume}
                             onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
-                            className="w-16 md:w-20 h-1 bg-white/20 rounded-full appearance-none accent-primary cursor-pointer"
+                            className="w-16 sm:w-20 md:w-24 h-1 bg-white/20 rounded-full appearance-none accent-primary cursor-pointer"
                           />
                        </div>
 
-                       {/* Audio Ducking Indicator */}
-                       {(isSpeaking || isLocalTalking) && !isAudioMuted && (
-                         <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[9px] font-black uppercase tracking-wider animate-pulse">
-                           <Volume2 className="w-3 h-3 text-amber-400" />
-                           <span>Ducking (25%)</span>
-                         </div>
-                       )}
+                       <div className="flex items-center gap-2 shrink-0 ml-auto">
+                         <Button
+                           variant="ghost"
+                           size="icon"
+                           onClick={toggleChatVisibility}
+                           className="text-white/75 hover:text-white hover:bg-white/10 rounded-xl h-9 w-9 hidden md:inline-flex border border-white/10 bg-white/5 shrink-0"
+                           title={showChat ? "Hide Chat" : "Show Chat"}
+                         >
+                            <MessageSquare className="w-4 h-4" />
+                         </Button>
 
-                       {/* Desktop Push-to-Talk Action Pill */}
-                       {isVoiceEligible && (
-                         <div className="hidden sm:flex items-center gap-2">
-                           {isMutedAll && !canControl ? (
-                             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 text-[10px] font-black uppercase tracking-wider">
-                               <MicOff className="w-3.5 h-3.5" />
-                               <span>🔒 Muted by Host</span>
-                             </div>
-                           ) : (
-                             <button
-                               onPointerDown={(e) => {
-                                 e.preventDefault();
-                                 startPushToTalk();
-                               }}
-                               onPointerUp={(e) => {
-                                 e.preventDefault();
-                                 stopPushToTalk();
-                               }}
-                               onPointerCancel={(e) => {
-                                 e.preventDefault();
-                                 stopPushToTalk();
-                               }}
-                               onContextMenu={(e) => e.preventDefault()}
-                               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider transition-all select-none cursor-pointer ${
-                                 isLocalTalking
-                                   ? 'bg-rose-500 text-white shadow-lg shadow-rose-500/30 scale-105 ring-2 ring-rose-400/50'
-                                   : 'bg-white/10 hover:bg-white/20 text-white/90 border border-white/10'
-                               }`}
-                               title="Hold to Speak (or hold Spacebar)"
-                             >
-                               <Mic className={`w-3.5 h-3.5 ${isLocalTalking ? 'animate-pulse text-white' : 'text-primary'}`} />
-                               <span>{isLocalTalking ? 'Speaking Live...' : 'Hold Space / Talk'}</span>
-                             </button>
-                           )}
-                         </div>
-                       )}
+                         {Math.max(viewers, 1) <= 1 && (
+                           <Button
+                             variant="ghost"
+                             size="icon"
+                             onClick={() => {
+                               setControlsLocked((v) => {
+                                 const next = !v;
+                                 if (next) {
+                                   setAreControlsVisible(true);
+                                   if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+                                   controlsTimeoutRef.current = setTimeout(() => setAreControlsVisible(false), 2000);
+                                 } else {
+                                   setAreControlsVisible(true);
+                                 }
+                                 return next;
+                               });
+                             }}
+                             className={`rounded-xl h-9 w-9 shrink-0 border ${controlsLocked ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 border-amber-500/30' : 'text-white/75 hover:text-white hover:bg-white/10 border-white/10 bg-white/5'}`}
+                             title={controlsLocked ? "Unlock Controls" : "Lock Controls"}
+                           >
+                              {controlsLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+                           </Button>
+                         )}
+
+                         <Button
+                           variant="ghost"
+                           size="icon"
+                           onClick={handleToggleFullscreen}
+                           className={`text-white/85 hover:text-white hover:bg-white/10 rounded-xl h-9 w-9 shrink-0 border border-white/10 bg-white/5 ${isFullscreen ? 'bg-white/10' : ''}`}
+                           title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+                         >
+                            {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+                         </Button>
+                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                       <Button
-                         variant="ghost"
-                         size="icon"
-                         onClick={toggleChatVisibility}
-                         className="text-white/70 hover:text-white hover:bg-white/10 rounded-xl h-9 w-9 hidden md:flex"
-                         title={showChat ? "Hide Chat" : "Show Chat"}
-                       >
-                          <MessageSquare className="w-4 h-4" />
-                       </Button>
+                    {(isSpeaking || isLocalTalking) && !isAudioMuted && (
+                      <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[9px] font-semibold tracking-wide w-fit">
+                        <Volume2 className="w-3 h-3 text-amber-400" />
+                        <span>Ducking 25%</span>
+                      </div>
+                    )}
 
-                       <Button
-                         variant="ghost"
-                         size="icon"
-                         onClick={handleToggleRotateLandscape}
-                         className={`text-white hover:bg-white/10 rounded-xl h-9 w-9 ${
-                           isLandscapeForced ? 'text-amber-400 bg-amber-400/20' : ''
-                         }`}
-                         title={isLandscapeForced ? "Restore Portrait" : "Rotate to Landscape"}
-                       >
-                          <RotateCw className={`w-4 h-4 ${isLandscapeForced ? 'rotate-90 text-amber-400' : ''}`} />
-                       </Button>
-
-                       <Button
-                         variant="ghost"
-                         size="icon"
-                         onClick={handleToggleFullscreen}
-                         className="text-white hover:bg-white/10 rounded-xl h-9 w-9"
-                         title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
-                       >
-                          {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
-                       </Button>
-                    </div>
+                    {isVoiceEligible && (
+                      <div className="hidden md:flex items-center gap-2">
+                        {isMutedAll && !canControl ? (
+                          <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-[10px] font-semibold tracking-wide">
+                            <MicOff className="w-3.5 h-3.5" />
+                            <span>Muted by host</span>
+                          </div>
+                        ) : (
+                          <button
+                            onPointerDown={(e) => { e.preventDefault(); startPushToTalk(); }}
+                            onPointerUp={(e) => { e.preventDefault(); stopPushToTalk(); }}
+                            onPointerCancel={(e) => { e.preventDefault(); stopPushToTalk(); }}
+                            onContextMenu={(e) => e.preventDefault()}
+                            className={`h-9 px-3 rounded-xl text-[10px] font-semibold tracking-wide transition-all select-none cursor-pointer inline-flex items-center gap-1.5 border ${
+                              isLocalTalking
+                                ? 'bg-rose-500 text-white border-rose-400/50 shadow-lg shadow-rose-500/25'
+                                : 'bg-white/5 hover:bg-white/10 text-white/85 border-white/10'
+                            }`}
+                            title="Hold to Speak (or hold Spacebar)"
+                          >
+                            <Mic className={`w-3.5 h-3.5 ${isLocalTalking ? 'animate-pulse text-white' : 'text-primary'}`} />
+                            <span>{isLocalTalking ? 'Speaking...' : 'Hold to talk'}</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                  </div>
               </div>
            </div>
+
+           {/* Floating Emoji Reactions */}
+           <div className="absolute inset-0 pointer-events-none z-[45] overflow-hidden">
+             {floatingReactions.map((r) => (
+               <div
+                 key={r.id}
+                 className="absolute bottom-10 text-3xl md:text-4xl"
+                 style={{
+                   left: `${r.left}%`,
+                   animation: `cinemaFloatUp ${r.duration}s ease-out forwards`,
+                   transform: `translateX(${r.drift}px)`,
+                   filter: 'drop-shadow(0 6px 10px rgba(0,0,0,0.45))',
+                 }}
+               >
+                 {r.emoji}
+               </div>
+             ))}
+           </div>
+
+           <style>{`
+             @keyframes cinemaFloatUp {
+               0% { opacity: 0; transform: translateY(20px) scale(0.85); }
+               10% { opacity: 1; }
+               100% { opacity: 0; transform: translateY(-65vh) scale(1.25); }
+             }
+           `}</style>
 
            {/* Watermark Logo */}
            <div className="absolute bottom-6 right-6 opacity-20 pointer-events-none select-none hidden md:block">
@@ -1615,7 +1851,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                   </p>
                </div>
 
-               {messages.map((msg, i) => (
+               {visibleMessages.map((msg, i) => (
                  <div key={msg.id || i} className={`flex gap-2.5 ${msg.uid === user?.uid ? 'flex-row-reverse' : 'flex-row'}`}>
                     <div className="w-8 h-8 rounded-full bg-white/10 border border-white/10 overflow-hidden shrink-0">
                        {msg.userPhoto ? (
@@ -1737,31 +1973,53 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                  )}
                </AnimatePresence>
 
-               <form onSubmit={handleSendMessage} className="flex items-center gap-2">      
-                  <button 
-                    type="button"
-                    onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-                    className="p-2 rounded-xl bg-white/5 text-white/40 hover:text-white transition-colors"
-                  >
-                    <Smile className="w-5 h-5" />
-                  </button>
-                  <div className="relative flex-1">
-                    <input
-                      value={chatInput}
-                      onChange={e => setChatInput(e.target.value)}
-                      placeholder={isMutedAll && !canControl ? "Chat is muted by admin" : "Type a message..."}
-                      disabled={isMutedAll && !canControl}
-                      className="w-full bg-white/5 border border-white/10 rounded-2xl py-2.5 pl-4 pr-10 text-xs md:text-sm text-white placeholder:text-white/20 outline-none focus:border-primary/50 transition-colors disabled:opacity-50"
-                    />
+               {((isMutedAll || Boolean((roomData as any)?.chatLocked) || Boolean((roomData as any)?.isChatLocked)) && !canControl) ? (
+                 <div className="space-y-2">
+                   <div className="flex items-center justify-between gap-2">
+                     <p className="text-[10px] font-semibold uppercase tracking-wide text-white/50">Chat is locked by host</p>
+                     <p className="text-[10px] text-white/40">Tap an emoji to react</p>
+                   </div>
+                   <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                     {['❤️','😂','🔥','👏','😮','😢','🎉','💯'].map((emoji) => (
+                       <button
+                         key={emoji}
+                         type="button"
+                         onClick={() => spawnFloatingEmoji(emoji, true)}
+                         className="shrink-0 w-10 h-10 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 hover:scale-105 active:scale-95 transition-all text-xl"
+                         title={`React with ${emoji}`}
+                       >
+                         {emoji}
+                       </button>
+                     ))}
+                   </div>
+                 </div>
+               ) : (
+                 <form onSubmit={handleSendMessage} className="flex items-center gap-2">      
                     <button 
-                      type="submit" 
-                      disabled={isMutedAll && !canControl}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-2 bg-primary text-white rounded-xl shadow-lg shadow-primary/20 hover:scale-105 active:scale-95 transition-all disabled:opacity-50"
+                      type="button"
+                      onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                      className="p-2 rounded-xl bg-white/5 text-white/40 hover:text-white transition-colors"
                     >
-                       <Send className="w-3.5 h-3.5" />
+                      <Smile className="w-5 h-5" />
                     </button>
-                  </div>
-               </form>
+                    <div className="relative flex-1">
+                      <input
+                        value={chatInput}
+                        onChange={e => setChatInput(e.target.value)}
+                        placeholder="Type a message..."
+                        disabled={isMutedAll && !canControl}
+                        className="w-full bg-white/5 border border-white/10 rounded-2xl py-2.5 pl-4 pr-10 text-xs md:text-sm text-white placeholder:text-white/20 outline-none focus:border-primary/50 transition-colors disabled:opacity-50"
+                      />
+                      <button 
+                        type="submit" 
+                        disabled={isMutedAll && !canControl}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-2 bg-primary text-white rounded-xl shadow-lg shadow-primary/20 hover:scale-105 active:scale-95 transition-all disabled:opacity-50"
+                      >
+                         <Send className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                 </form>
+               )}
             </div>
           </motion.div>
         )}

@@ -127,6 +127,13 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
   // Live Room State
   const [activeRoom, setActiveRoom] = useState<any | null>(null);
   const [isVerifyingPayment, setIsVerifyingPayment] = useState(false);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('cinema:room', { detail: { active: !!activeRoom } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent('cinema:room', { detail: { active: false } }));
+    };
+  }, [activeRoom]);
   const [roomToDelete, setRoomToDelete] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -1291,51 +1298,48 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
             className="group relative cursor-pointer flex flex-col"
             onClick={() => handleOpenDoorEntrance(room)}
           >
-            {/* Cinema Door Architectural Portal Card */}
-            <div className="relative rounded-2xl overflow-hidden bg-gradient-to-b from-[#1c120c] via-[#0d0d12] to-[#040406] border border-amber-500/30 p-2 sm:p-2.5 shadow-[0_6px_20px_rgba(0,0,0,0.85)] group-hover:border-amber-400/70 group-hover:shadow-[0_0_25px_rgba(245,158,11,0.25)] transition-all duration-300 flex flex-col h-full">
+            {/* Cinema Room Card */}
+            <div className="relative rounded-3xl overflow-hidden bg-gradient-to-b from-[#181417] via-[#101118] to-[#07080d] border border-white/10 p-2.5 sm:p-3 shadow-[0_10px_30px_rgba(0,0,0,0.45)] group-hover:border-amber-300/35 group-hover:shadow-[0_18px_45px_rgba(0,0,0,0.55)] transition-all duration-300 flex flex-col h-full">
               
-              {/* Top Illuminated Marquee Screen Header */}
-              <div className="relative mb-2 px-2 py-1 rounded-xl bg-gradient-to-r from-zinc-950 via-[#1a110a] to-zinc-950 border border-amber-500/20 flex items-center justify-between shadow-inner">
-                {/* Screen Sign with Glowing Retro Bulb Vibe */}
-                <div className="flex items-center gap-1.5">
-                  <div className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shadow-[0_0_6px_#fbbf24]" />
-                  <span className="text-[9px] font-black uppercase tracking-wider text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.4)]">
-                    HALL {(idx + 1).toString().padStart(2, '0')}
+              {/* Top Header */}
+              <div className="relative mb-2.5 px-2.5 py-2 rounded-2xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-2 h-2 rounded-full bg-amber-300 shadow-[0_0_10px_rgba(252,211,77,0.75)] shrink-0" />
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-100/90 truncate">
+                    Hall {(idx + 1).toString().padStart(2, '0')}
                   </span>
                 </div>
 
-                {/* Status Badges */}
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
                   {room.status === 'live' ? (
-                    <Badge className="bg-rose-600/90 hover:bg-rose-600 border border-rose-400/40 text-[8px] font-black tracking-wider gap-1 py-0 px-1.5 shadow-[0_0_8px_rgba(225,29,72,0.4)]">
-                      <span className="w-1 h-1 rounded-full bg-white animate-ping inline-block" />
-                      LIVE
+                    <Badge className="bg-rose-500/90 hover:bg-rose-500 border border-rose-300/30 text-[8px] font-semibold tracking-wide gap-1 py-0.5 px-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse inline-block" />
+                      Live
                     </Badge>
                   ) : (
-                    <Badge variant="outline" className="bg-amber-500/10 border-amber-500/30 text-amber-300 text-[8px] font-black py-0 px-1.5">
-                      UPCOMING
+                    <Badge variant="outline" className="bg-white/5 border-white/15 text-white/75 text-[8px] font-semibold py-0.5 px-1.5">
+                      Upcoming
                     </Badge>
                   )}
                   {room.room_type === 'paid' && room.ticket_price && (
-                    <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[8px] font-black py-0 px-1">
-                      ₦{room.ticket_price}
+                    <Badge className="bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[8px] font-semibold py-0.5 px-1.5">
+                      NGN {room.ticket_price}
                     </Badge>
                   )}
                   {room.room_type === 'private' && (
-                    <Badge className="bg-purple-500/20 text-purple-300 border border-purple-500/40 text-[8px] font-black py-0 px-1">
-                      Priv
+                    <Badge className="bg-violet-500/15 text-violet-300 border border-violet-500/30 text-[8px] font-semibold py-0.5 px-1.5">
+                      Private
                     </Badge>
                   )}
                 </div>
               </div>
 
-              {/* The Cinema Double Doors & Poster Centerpiece (Flyer 2/3 ratio) */}
-              <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-black border border-amber-500/20 shadow-xl group/door">
-                {/* Poster Artwork with glass reflections */}
+              {/* Poster */}
+              <div className="relative aspect-[2/3] rounded-2xl overflow-hidden bg-black border border-white/10 shadow-xl group/door">
                 <img 
                   src={room.movie_cover_image} 
                   alt={room.movie_title} 
-                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105 filter brightness-[0.92] group-hover:brightness-100" 
+                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.03]" 
                 />
 
                 {/* Cinema Door Glass Overlay & Shadow Gradient */}
@@ -2915,7 +2919,7 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
                 animate={{ opacity: isDoorCurtainsOpen ? 1 : 0, scale: isDoorCurtainsOpen ? 1 : 0.94 }}
                 exit={{ opacity: 0, scale: 0.94 }}
                 transition={{ delay: 0.25, duration: 0.65, ease: "easeOut" }}
-                className="relative z-30 w-full max-w-5xl h-full max-h-[92vh] mx-auto p-4 md:p-6 flex flex-col"
+                className="relative z-30 w-full max-w-5xl h-full max-h-[94vh] mx-auto p-2 sm:p-4 md:p-6 flex flex-col"
               >
                 {/* Cinema Lounge Card */}
                 <div className="relative w-full h-full rounded-[2rem] bg-gradient-to-b from-zinc-900/95 via-black/95 to-zinc-950/95 border border-amber-500/30 shadow-[0_0_60px_rgba(0,0,0,0.9)] overflow-hidden flex flex-col backdrop-blur-2xl">
@@ -2962,11 +2966,11 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
                   </div>
 
                   {/* Modal Content: Two-Column Showcase */}
-                  <div className="relative z-10 flex-1 overflow-y-auto p-5 md:p-8 grid grid-cols-1 md:grid-cols-12 gap-6 md:gap-8 items-center">
+                  <div className="relative z-10 flex-1 overflow-y-auto p-4 sm:p-5 md:p-8 grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 items-center">
                     
                     {/* Left Column: Framed Movie Poster Showcase */}
                     <div className="md:col-span-5 flex flex-col items-center">
-                      <div className="relative w-full max-w-[280px] md:max-w-[320px] aspect-[2/3] rounded-2xl overflow-hidden border-2 border-amber-500/40 shadow-[0_15px_45px_rgba(245,158,11,0.2)] group">
+                      <div className="relative w-full max-w-[240px] sm:max-w-[280px] md:max-w-[320px] aspect-[2/3] rounded-2xl overflow-hidden border border-white/15 shadow-[0_15px_45px_rgba(0,0,0,0.35)] group">
                         <img 
                           src={selectedDoorRoom.movie_cover_image} 
                           alt={selectedDoorRoom.movie_title}
