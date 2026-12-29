@@ -85,15 +85,9 @@ def calculate_payout_split(host_uid: str, amount: float, db, transaction=None, c
                 else:
                     return platform_cut, host_pool, None, 0.0
                     
-    except Exception as e:
-        print(f"Payout calculation error: {str(e)}")
-        pass
-
-    # Fallback default
-    if currency == "auracoin":
-        return round(amount * 0.20, 2), round(amount * 0.80, 2), None, 0.0
-    else:
-        return round(amount * 0.20, 2), round(amount * 0.80, 2), None, 0.0
+    except Exception:
+        # Never silently substitute a different money split when Firestore fails.
+        raise
 
 def record_platform_cut(
     db, 

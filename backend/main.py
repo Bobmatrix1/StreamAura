@@ -19,6 +19,7 @@ import re
 import urllib.parse
 import uuid
 import html
+import hmac
 import traceback
 import random
 import json
@@ -1882,7 +1883,7 @@ async def clear_ad_notifications(ad_id: str, admin: dict = Depends(get_current_a
                     batch_ops = 0
         except Exception as cg_err:
             # Fallback in case collection group index is not configured
-            users = list(db_admin.collection('users').stream())
+            users = await asyncio.to_thread(lambda: list(db_admin.collection('users').stream()))
             for u in users:
                 user_notifs = list(db_admin.collection('users').document(u.id).collection('notifications').where('adId', '==', ad_id).stream())
                 for n in user_notifs:
@@ -1975,7 +1976,7 @@ async def admin_clear_all_notifications(admin: dict = Depends(get_current_admin)
                     batch = db_admin.batch()
                     batch_ops = 0
         except Exception:
-            users = list(db_admin.collection('users').stream())
+            users = await asyncio.to_thread(lambda: list(db_admin.collection('users').stream()))
             for u in users:
                 user_notifs = list(db_admin.collection('users').document(u.id).collection('notifications').stream())
                 for n in user_notifs:
@@ -2626,9 +2627,35 @@ def _is_mp3_bytes(head: bytes) -> bool:
     return head[0] == 0xFF and (head[1] & 0xE0) == 0xE0
 
 
+import ipaddress as _ipaddress
+import socket as _socket
+
+_MAX_DOWNLOAD_BYTES = 500 * 1024 * 1024  # 500 MB cap to prevent disk exhaustion
+
+def _assert_public_http_url(url: str):
+    """Block SSRF to loopback, private, link-local, and metadata addresses."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise Exception("Only http(s) URLs with a hostname may be fetched")
+    host = parsed.hostname
+    try:
+        addr = _ipaddress.ip_address(host)
+        candidates = [addr]
+    except ValueError:
+        try:
+            infos = _socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == 'https' else 80))
+            candidates = [_ipaddress.ip_address(info[4][0]) for info in infos]
+        except Exception:
+            raise Exception("Could not resolve upstream host")
+    for ip in candidates:
+        if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+            raise Exception("Refusing to fetch non-public address")
+
+
 async def _fetch_stream_to_file(fetch_url: str, dest_path: str, referer: Optional[str] = None, expect_audio: bool = False) -> str:
-    """Stream a direct URL to disk. Raises on HTTP errors, JSON/HTML error pages, or tiny bodies."""
+    """Stream a direct URL to disk with SSRF protection and a byte cap."""
     fetch_url = fetch_url.split("#", 1)[0]
+    _assert_public_http_url(fetch_url)
     req_headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         "Accept": "*/*",
@@ -2644,33 +2671,50 @@ async def _fetch_stream_to_file(fetch_url: str, dest_path: str, referer: Optiona
         req_headers["Referer"] = "https://www.facebook.com/"
 
     timeout = httpx.Timeout(20.0, read=120.0)
-    async with httpx.AsyncClient(follow_redirects=True, timeout=timeout) as client:
-        async with client.stream("GET", fetch_url, headers=req_headers) as response:
+    async with httpx.AsyncClient(follow_redirects=False, timeout=timeout) as client:
+        for _hop in range(6):
+            _assert_public_http_url(fetch_url)
+            response = await client.send(client.build_request("GET", fetch_url, headers=req_headers), stream=True)
+            if response.status_code in (301, 302, 303, 307, 308):
+                location = response.headers.get("location")
+                await response.aclose()
+                if not location:
+                    raise Exception("Redirect without location")
+                fetch_url = urllib.parse.urljoin(fetch_url, location)
+                continue
             if response.status_code not in (200, 206):
+                await response.aclose()
                 raise Exception(f"Upstream stream returned HTTP {response.status_code}")
             content_type = (response.headers.get("content-type") or "").lower()
             if "application/json" in content_type or "text/html" in content_type:
+                await response.aclose()
                 raise Exception(f"Upstream returned non-media content ({content_type})")
 
             first_chunk = None
             total = 0
-            with open(dest_path, "wb") as f:
-                async for chunk in response.aiter_bytes(chunk_size=65536):
-                    if not chunk:
-                        continue
-                    if first_chunk is None:
-                        first_chunk = chunk
-                        stripped = chunk.lstrip()
-                        if stripped.startswith(b"{") or stripped.startswith(b"<"):
-                            raise Exception("Upstream returned an error payload instead of media")
-                        if expect_audio and "video" in content_type and "audio" not in content_type:
-                            raise Exception(f"Expected audio stream, got {content_type}")
-                    f.write(chunk)
-                    total += len(chunk)
+            try:
+                with open(dest_path, "wb") as f:
+                    async for chunk in response.aiter_bytes(chunk_size=65536):
+                        if not chunk:
+                            continue
+                        if first_chunk is None:
+                            first_chunk = chunk
+                            stripped = chunk.lstrip()
+                            if stripped.startswith(b"{") or stripped.startswith(b"<"):
+                                raise Exception("Upstream returned an error payload instead of media")
+                            if expect_audio and "video" in content_type and "audio" not in content_type:
+                                raise Exception(f"Expected audio stream, got {content_type}")
+                        f.write(chunk)
+                        total += len(chunk)
+                        if total > _MAX_DOWNLOAD_BYTES:
+                            raise Exception("Upstream stream exceeded size limit")
+            finally:
+                await response.aclose()
 
             if total < 4096:
                 raise Exception("Downloaded stream was empty")
             return content_type
+        raise Exception("Too many redirects")
 
 
 def _convert_file_to_mp3_sync(src_path: str, dst_path: str, bitrate_kbps: str) -> bool:
@@ -3019,7 +3063,8 @@ async def download_media(
                 except Exception as mux_err:
                     print(f"YouTube mux attempt notice: {mux_err}")
                 finally:
-                    _cleanup_paths([v_part, a_part])
+                    # v_part may be returned by FileResponse above; only clean a_part here.
+                    _cleanup_paths([a_part])
         except Exception as yt_v_err:
             print(f"YouTube proxied video download notice: {yt_v_err}")
 
@@ -4579,9 +4624,15 @@ async def stream_movie_trailer(
         if not target:
             raise HTTPException(status_code=400, detail="Target video key or url required")
 
-        # If it's already a direct mp4 URL (e.g. from Moviebox CDN), redirect or proxy
-        if target.startswith("http") and not ("youtube.com" in target or "youtu.be" in target or "googlevideo.com" in target):
-            return RedirectResponse(target)
+        # If it's already a direct mp4 URL, only redirect to allowlisted media hosts.
+        if target.startswith("http"):
+            _host = (urllib.parse.urlparse(target).hostname or "").lower()
+            _allowed = {"cdn.streamaura.site", "movies.streamaura.site", "streamaura.site",
+                        "youtube.com", "www.youtube.com", "youtu.be", "googlevideo.com", "i.ytimg.com"}
+            if _host not in _allowed and not _host.endswith(".googlevideo.com"):
+                raise HTTPException(status_code=400, detail="Unsupported trailer host")
+            if not ("youtube.com" in target or "youtu.be" in target or "googlevideo.com" in target):
+                return RedirectResponse(target)
 
         cache_id = target.strip()
         now = time.time()
@@ -4693,31 +4744,41 @@ async def dynamic_share_preview(
     Serves a simple HTML page with dynamic OG tags for professional link previews.
     Redirects the user to the actual app target.
     """
-    # Ensure image is absolute
+    # Validate target and escape all interpolated values (reflected XSS protection).
+    import re as _re
+    if not _re.fullmatch(r'/[A-Za-z0-9/_.?=&%-]*', target or '/'):
+        target = '/'
     if img.startswith('/'):
         img = f"https://streamaura.site{img}"
+    if not img.startswith('https://'):
+        img = "https://streamaura.site/icons/icon-512x512.png"
+    safe_title = html.escape(title or '', quote=True)
+    safe_desc = html.escape(desc or '', quote=True)
+    safe_img = html.escape(img, quote=True)
+    safe_target = html.escape(target, quote=True)
+    js_target = json.dumps(f"https://streamaura.site{target}")
         
     html_content = f"""
     <!DOCTYPE html>
     <html lang="en">
     <head>
         <meta charset="UTF-8">
-        <title>{title}</title>
-        <meta property="og:title" content="{title}" />
-        <meta property="og:description" content="{desc}" />
-        <meta property="og:image" content="{img}" />
+        <title>{safe_title}</title>
+        <meta property="og:title" content="{safe_title}" />
+        <meta property="og:description" content="{safe_desc}" />
+        <meta property="og:image" content="{safe_img}" />
         <meta property="og:type" content="website" />
         <meta name="twitter:card" content="summary_large_image">
-        <meta name="twitter:title" content="{title}">
-        <meta name="twitter:description" content="{desc}">
-        <meta name="twitter:image" content="{img}">
-        <meta http-equiv="refresh" content="0; url=https://streamaura.site{target}">
+        <meta name="twitter:title" content="{safe_title}">
+        <meta name="twitter:description" content="{safe_desc}">
+        <meta name="twitter:image" content="{safe_img}">
+        <meta http-equiv="refresh" content="0; url={safe_target}">
     </head>
     <body style="background: #0f0f23; color: white; display: flex; align-items: center; justify-content: center; height: 100vh; font-family: sans-serif;">
         <div style="text-align: center;">
             <img src="https://streamaura.site/icons/icon-192x192.png" width="80" style="margin-bottom: 20px;">
             <p>Entering StreamAura...</p>
-            <script>window.location.href = "https://streamaura.site{target}";</script>
+            <script>window.location.href = {js_target};</script>
         </div>
     </body>
     </html>
@@ -4887,9 +4948,16 @@ async def execute_order_status_change(
                         doc_ref = doc_snap.reference
                         order_id = doc_snap.id
 
+            if new_status not in {"pending", "accepted", "shipped", "delivered", "cancelled"}:
+                return
             if doc_snap.exists:
                 order_dict = doc_snap.to_dict() or {}
                 order_dict["id"] = order_id
+                if chat_id is not None:
+                    bound = {str(order_dict.get("telegramChatId")), str(order_dict.get("telegramGroupId"))}
+                    bound.discard("None")
+                    if bound and str(chat_id) not in bound:
+                        return
                 
                 # Update status
                 now_ms = int(time.time() * 1000)
@@ -5179,13 +5247,31 @@ async def checkout_store_order(payload: StoreCheckoutPayload, user: dict = Depen
     if not payload.vendorGroups:
         raise HTTPException(status_code=400, detail="Cart is empty")
 
-    # Calculate total cart cost
+    # Never trust client-supplied prices or vendor IDs. Load authoritative products.
+    product_ids = list({it.productId for vg in payload.vendorGroups for it in vg.items})
+    product_map = {}
+    for pid in product_ids:
+        p_snap = db_admin.collection("products").document(pid).get()
+        if p_snap.exists:
+            product_map[pid] = p_snap.to_dict() or {}
+
     total_cart = 0.0
     for vg in payload.vendorGroups:
+        if vg.vendorId == uid:
+            raise HTTPException(status_code=403, detail="Cannot check out from your own vendor wallet")
         for it in vg.items:
-            if it.quantity <= 0 or it.price < 0:
-                raise HTTPException(status_code=400, detail=f"Invalid item price or quantity for {it.name}")
-            total_cart += round(it.price * it.quantity, 2)
+            if it.quantity <= 0:
+                raise HTTPException(status_code=400, detail=f"Invalid quantity for {it.name}")
+            product = product_map.get(it.productId)
+            if not product:
+                raise HTTPException(status_code=400, detail=f"Product not found: {it.productId}")
+            if product.get("vendorId") and product.get("vendorId") != vg.vendorId:
+                raise HTTPException(status_code=403, detail="Product does not belong to this vendor")
+            authoritative_price = float(product.get("price") or 0)
+            if authoritative_price <= 0:
+                raise HTTPException(status_code=400, detail=f"Invalid product price for {it.productId}")
+            it.price = authoritative_price
+            total_cart += round(authoritative_price * it.quantity, 2)
 
     total_cart = round(total_cart, 2)
     if total_cart <= 0:
@@ -5411,7 +5497,7 @@ async def checkout_store_order(payload: StoreCheckoutPayload, user: dict = Depen
     }
 
 @app.post("/api/store/order")
-async def process_store_order(order: OrderRequest):
+async def process_store_order(order: OrderRequest, user: dict = Depends(get_current_admin)):
     try:
         bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
         order_num = order.orderNumber or order.orderId[:8].upper()
@@ -5429,17 +5515,20 @@ async def process_store_order(order: OrderRequest):
         }
         
         msg_id = None
-        chat_id = order.telegramGroupId
+        # Never send to a client-provided Telegram chat ID; look up the vendor's registered chat.
+        vendor_snap = db_admin.collection("vendors").document(order.vendorId).get() if db_admin else None
+        vendor_data = (vendor_snap.to_dict() or {}) if vendor_snap and vendor_snap.exists else {}
+        chat_id = vendor_data.get("telegramGroupId") or vendor_data.get("telegramChatId")
 
-        # Send Telegram message if telegramGroupId is provided
-        if order.telegramGroupId and bot_token:
+        # Send Telegram message if vendor has a registered chat
+        if chat_id and bot_token:
             try:
                 message = format_order_telegram_message(order_dict, status="pending")
                 keyboard = format_order_telegram_keyboard(order.orderId, status="pending")
                 
                 url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
                 payload = {
-                    "chat_id": order.telegramGroupId,
+                    "chat_id": chat_id,
                     "text": message,
                     "parse_mode": "HTML",
                     "reply_markup": keyboard
@@ -5533,20 +5622,43 @@ async def update_order_status_endpoint(req: OrderStatusUpdateRequest, user: dict
             if user_doc.exists and user_doc.to_dict().get("isAdmin", False):
                 is_admin = True
                 
-        # Validate caller has permission on this order
-        if not is_admin and db_admin and req.orderId:
+        valid_statuses = {"pending", "accepted", "shipped", "delivered", "cancelled"}
+        if req.status not in valid_statuses:
+            raise HTTPException(status_code=400, detail="Invalid order status")
+
+        # Resolve the order by document ID, orderNumber, or id field BEFORE authorizing.
+        resolved_order = None
+        resolved_id = req.orderId
+        if db_admin and req.orderId:
             ord_snap = db_admin.collection('orders').document(req.orderId).get()
+            if not ord_snap.exists:
+                q_snaps = db_admin.collection('orders').where('orderNumber', '==', req.orderId).limit(1).get()
+                if q_snaps:
+                    ord_snap = q_snaps[0]
+                else:
+                    q_snaps_id = db_admin.collection('orders').where('id', '==', req.orderId).limit(1).get()
+                    if q_snaps_id:
+                        ord_snap = q_snaps_id[0]
             if ord_snap.exists:
-                ord_dict = ord_snap.to_dict() or {}
-                ord_vendor = ord_dict.get("vendorId")
-                ord_user = ord_dict.get("userId")
-                if uid != ord_vendor and uid != ord_user:
-                    raise HTTPException(status_code=403, detail="Unauthorized to update status for this order")
+                resolved_order = ord_snap.to_dict() or {}
+                resolved_id = ord_snap.id
+
+        if not resolved_order:
+            raise HTTPException(status_code=404, detail="Order not found")
+
+        ord_vendor = resolved_order.get("vendorId")
+        ord_user = resolved_order.get("userId")
+        if not is_admin and uid != ord_vendor and uid != ord_user:
+            raise HTTPException(status_code=403, detail="Unauthorized to update status for this order")
+        # Customers may only cancel their own pending order; vendor/admin drive fulfillment.
+        if not is_admin and uid == ord_user and uid != ord_vendor:
+            if req.status != "cancelled" or resolved_order.get("status") != "pending":
+                raise HTTPException(status_code=403, detail="Only the vendor can advance order status")
 
         bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
         async with httpx.AsyncClient(timeout=15.0) as client:
             await execute_order_status_change(
-                order_id=req.orderId,
+                order_id=resolved_id,
                 new_status=req.status,
                 client=client,
                 bot_token=bot_token,
@@ -5684,6 +5796,9 @@ async def rate_vendor_endpoint(req: RateVendorRequest, user: dict = Depends(get_
 
 @app.post("/api/store/telegram-webhook")
 async def telegram_webhook(request: Request):
+    secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "")
+    if not secret or not hmac.compare_digest(request.headers.get("x-telegram-bot-api-secret-token", ""), secret):
+        raise HTTPException(status_code=401, detail="Invalid Telegram webhook secret")
     try:
         bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
         update = await request.json()

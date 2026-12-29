@@ -19,6 +19,8 @@ from services.transactpay_service import initialize_transaction, verify_transact
 from services.redis_service import set_room_state
 
 import uuid
+import hmac
+import hashlib
 import time
 import hashlib
 import json
@@ -70,47 +72,38 @@ def _r2_public_bases():
     return [b.rstrip("/") for b in (settings.R2_PUBLIC_BASE_URL, settings.R2_MOVIES_PUBLIC_BASE_URL) if b]
 
 
+import re as _re
+
+def is_valid_r2_key(key: str) -> bool:
+    if not key or not isinstance(key, str):
+        return False
+    if ".." in key or key.startswith("/") or "//" in key:
+        return False
+    return bool(_re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9._-]+)+", key))
+
 def is_r2_url(url: str) -> bool:
+    """Only URLs on configured R2 CDN bases are trusted as R2 objects."""
     if not url or not isinstance(url, str):
         return False
     url = url.strip()
-    if any(base_url and base_url in url for base_url in _r2_public_bases()):
-        return True
-    if "r2.cloudflarestorage.com" in url or "r2.dev" in url or "streamaura.site" in url:
-        return True
-    if settings.R2_BUCKET_ASSETS and f"/{settings.R2_BUCKET_ASSETS}/" in url:
-        return True
-    if settings.R2_BUCKET_MOVIES and f"/{settings.R2_BUCKET_MOVIES}/" in url:
-        return True
-    # If not an absolute URL, check if it looks like an object key (not starting with http/https)
-    if not url.startswith("http://") and not url.startswith("https://"):
-        return True
+    bases = _r2_public_bases()
+    if bases:
+        return any(url.startswith(f"{b}/") for b in bases)
     return False
 
 def extract_r2_key(url: str) -> Optional[str]:
-    if not url or not isinstance(url, str):
+    if not is_r2_url(url):
         return None
-    url = url.split("?")[0].split("#")[0].strip()
-    
-    # Strip whichever configured R2 CDN base matches (images or movies)
-    matched = next((b for b in _r2_public_bases() if b in url), None)
-    if matched:
-        key = url.split(matched)[-1].lstrip("/")
-    else:
-        # Standard URL parsing
-        parsed = urllib.parse.urlparse(url)
-        if parsed.netloc:
-            key = parsed.path.lstrip("/")
-        else:
-            key = url.lstrip("/")
-            
-    # Strip bucket names if prefixed in path
+    clean = url.split("?")[0].split("#")[0].strip()
+    matched = next((b for b in _r2_public_bases() if clean.startswith(f"{b}/")), None)
+    if not matched:
+        return None
+    key = clean[len(matched):].lstrip("/")
     if settings.R2_BUCKET_ASSETS and key.startswith(f"{settings.R2_BUCKET_ASSETS}/"):
         key = key[len(settings.R2_BUCKET_ASSETS) + 1:]
     if settings.R2_BUCKET_MOVIES and key.startswith(f"{settings.R2_BUCKET_MOVIES}/"):
         key = key[len(settings.R2_BUCKET_MOVIES) + 1:]
-        
-    return key
+    return key if is_valid_r2_key(key) else None
 
 from core.payouts import calculate_payout_split, record_platform_cut
 
@@ -125,12 +118,19 @@ async def verify_wallet_funding(reference: str, user: dict = Depends(get_current
         response = await verify_transaction(reference)
         
         if response.get("data", {}).get("status") == "success":
-            # Check transaction owner to prevent reference theft
-            metadata = response["data"].get("metadata", {})
-            if metadata and metadata.get("user_uid") != uid:
+            # Ownership and amount binding: reference is deposit_<uid>_<amount>_<ts>.
+            # Gateway verification alone proves payment, reference parsing binds it to this user.
+            parts = reference.split("_")
+            if len(parts) < 4 or parts[0] != "deposit" or parts[1] != uid:
                 raise HTTPException(status_code=403, detail="Unauthorized transaction reference")
+            try:
+                expected_amount = float(parts[2])
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Malformed deposit reference")
             amount_kobo = response["data"]["amount"]
             amount_naira = round(amount_kobo / 100, 2)
+            if amount_naira + 0.01 < expected_amount:
+                raise HTTPException(status_code=400, detail="Verified amount does not match deposit reference")
             
             tx_ref = db.collection("transactions").document(reference)
             wallet_ref = db.collection("room_wallets").document(uid)
@@ -189,6 +189,16 @@ async def transactpay_webhook(request: Request):
     Queries TransactPay API directly to verify transaction status before processing.
     Uses Firestore atomic transactions to prevent double-crediting from webhook retries.
     """
+    # Verify webhook authenticity before touching any transaction data.
+    secret = getattr(settings, "TRANSACTPAY_WEBHOOK_SECRET", "")
+    if not secret:
+        raise HTTPException(status_code=503, detail="Webhook secret is not configured")
+    raw_body = await request.body()
+    sig = request.headers.get("x-transactpay-signature") or request.headers.get("x-webhook-secret") or ""
+    expected_hmac = hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    if not (hmac.compare_digest(sig, expected_hmac) or hmac.compare_digest(sig, secret)):
+        raise HTTPException(status_code=401, detail="Invalid webhook signature")
+
     try:
         body = await request.json()
     except Exception:
@@ -212,6 +222,12 @@ async def transactpay_webhook(request: Request):
         if len(parts) < 3:
             return {"status": "error", "reason": "Malformed deposit reference"}
         uid = parts[1]
+        try:
+            expected_amount = float(parts[2])
+        except ValueError:
+            return {"status": "error", "reason": "Malformed deposit reference"}
+        if amount_naira + 0.01 < expected_amount:
+            return {"status": "error", "reason": "Verified amount does not match reference"}
         
         tx_ref = db.collection("transactions").document(reference)
         wallet_ref = db.collection("room_wallets").document(uid)
@@ -259,10 +275,14 @@ async def transactpay_webhook(request: Request):
         tx_data = pending_tx.to_dict()
         uid = tx_data.get("user_uid")
         room_id = tx_data.get("room_id")
+        room_snap = db.collection("cinema_rooms").document(room_id).get()
+        ticket_price = float((room_snap.to_dict() or {}).get("ticket_price", 0) or 0) if room_snap.exists else 0
+        if amount_naira + 0.01 < ticket_price or amount_naira + 0.01 < float(tx_data.get("amount", 0) or 0):
+            return {"status": "error", "reason": "Ticket amount does not match room price"}
         
         if room_id:
             room_ref = db.collection("cinema_rooms").document(room_id)
-            pass_id = f"pass_{uuid.uuid4().hex}"
+            pass_id = f"pass_{room_id}_{uid}"
             pass_ref = db.collection("room_access_passes").document(pass_id)
             
             transaction = db.transaction()
@@ -392,7 +412,8 @@ async def get_presigned_url(request: PresignedUrlRequest, user: dict = Depends(g
     bucket_name = settings.R2_BUCKET_ASSETS if request.bucket_type == "assets" else settings.R2_BUCKET_MOVIES
     
     # Generate a unique path to prevent overwriting
-    ext = request.file_name.split('.')[-1] if '.' in request.file_name else ''
+    raw_ext = request.file_name.split('.')[-1] if '.' in request.file_name else ''
+    ext = raw_ext if _re.fullmatch(r'[A-Za-z0-9]{1,10}', raw_ext or '') else 'bin'
     unique_name = f"{user['uid']}/{uuid.uuid4().hex}.{ext}"
     
     urls = generate_presigned_upload_url(bucket_name, unique_name, request.content_type)
@@ -414,7 +435,9 @@ async def get_cinema_trailer_stream_url(
     Supports R2 presigned streaming, direct MP4, YouTube URLs, and movie titles.
     """
     db = get_db()
-    target_url = url
+    # Never sign or proxy an arbitrary client-supplied URL. Only YouTube embeds
+    # are accepted directly; R2 objects must come from Firestore trailer/room records.
+    target_url = url if (url and ("youtube.com" in url or "youtu.be" in url)) else None
     
     # 1. If room_id or trailer_id provided, look up trailer in Firestore
     if not target_url and trailer_id:
@@ -538,25 +561,11 @@ async def get_cinema_stream_url(
         raise
     except Exception as e:
         print(f"Cinema stream-url error (using direct URL fallback): {type(e).__name__}: {e}")
-        # If Firestore is throttled/unavailable, still resolve the client-provided R2 URL
-        # so playback continues. Firebase ID token auth has already passed in the dependency.
-        if url:
-            try:
-                if is_r2_url(url):
-                    key = extract_r2_key(url)
-                    if key:
-                        signed = get_presigned_stream_url(key, settings.R2_BUCKET_MOVIES)
-                        if not signed:
-                            signed = get_presigned_stream_url(key, settings.R2_BUCKET_ASSETS)
-                        if signed:
-                            return {"success": True, "stream_url": signed, "key": key, "original_url": url}
-            except Exception as sign_err:
-                print(f"Fallback presign error: {type(sign_err).__name__}: {sign_err}")
-            return {"success": True, "stream_url": url, "original_url": url, "fallback": True}
+        # Fail closed: authorization errors must never degrade into an access bypass.
         origin = request.headers.get("origin")
         return JSONResponse(
-            status_code=502,
-            content={"success": False, "error": f"Stream resolution failed ({type(e).__name__})"},
+            status_code=503,
+            content={"success": False, "error": "Stream authorization temporarily unavailable"},
             headers={
                 "Access-Control-Allow-Origin": origin or "*",
                 "Access-Control-Allow-Credentials": "true",
@@ -629,8 +638,21 @@ async def _get_cinema_stream_url_impl(
     elif target_url:
         # Direct URL was passed without room_id - verify ownership or public trailer status
         key = extract_r2_key(target_url)
-        is_trailer = trailer or (key and ("trailer" in key.lower() or "trailers" in key.lower()))
-        is_owner = (uid and key and key.startswith(f"{uid}/"))
+        # Trailer/public status must be derived from Firestore, never from client flags or key text.
+        is_trailer = False
+        try:
+            t_matches = db.collection("cinema_trailers").where("videoUrl", "==", target_url).limit(1).get()
+            if not t_matches:
+                t_matches = db.collection("cinema_trailers").where("trailer_url", "==", target_url).limit(1).get()
+            if t_matches:
+                is_trailer = True
+            else:
+                lib_matches = db.collection("movie_library").where("video_url", "==", target_url).limit(1).get()
+                if lib_matches:
+                    is_trailer = True
+        except Exception:
+            pass
+        is_owner = bool(uid and key and key.startswith(f"{uid}/"))
         
         if not (is_admin or is_owner or is_trailer):
             # Check if URL belongs to any registered trailer in cinema_trailers or cinema_rooms
@@ -712,6 +734,10 @@ async def pay_with_referral_balance(room_id: str, user: dict = Depends(get_curre
             price = round(float(room.get("ticket_price", 0) or 0), 2)
             if price <= 0:
                 raise HTTPException(status_code=400, detail="Invalid ticket price")
+            if room_snapshot.to_dict().get("host_uid") == uid:
+                raise HTTPException(status_code=403, detail="Host cannot purchase their own room ticket")
+            if (room_snapshot.to_dict().get("bannedUsers") or {}).get(uid):
+                raise HTTPException(status_code=403, detail="You are banned from this cinema room")
             
             # Read user
             user_snapshot = user_ref.get(transaction=transaction)
@@ -733,7 +759,7 @@ async def pay_with_referral_balance(room_id: str, user: dict = Depends(get_curre
             transaction.update(user_ref, {"referralBalance": firestore.Increment(-price)})
             
             # 2. Grant access pass
-            pass_id = f"pass_{uuid.uuid4().hex}"
+            pass_id = f"pass_{room_id}_{uid}"
             pass_ref = db.collection("room_access_passes").document(pass_id)
             transaction.set(pass_ref, {
                 "room_id": room_id,
@@ -846,6 +872,42 @@ async def create_cinema_room(request: RoomCreateRequest, user: dict = Depends(ge
             referral_to_deduct += (seats * 2500) # ₦2,500 Referral balance per seat
         else:
             normal_to_deduct += (seats * 1000) # ₦1,000 Normal cash rate per seat
+    def _validate_owned_r2(value, field, allow_external=False):
+        if not value:
+            return
+        if is_r2_url(value):
+            key = extract_r2_key(value)
+            if not key or not check_is_admin(user):
+                if not key or not key.startswith(f"{uid}/"):
+                    raise HTTPException(status_code=403, detail=f"{field} must be an object uploaded by the room host")
+        elif not allow_external:
+            raise HTTPException(status_code=400, detail=f"{field} must be a valid R2 URL")
+
+    _validate_owned_r2(request.movie_file, "movie_file")
+    _validate_owned_r2(request.movie_cover_image, "movie_cover_image", allow_external=True)
+    _validate_owned_r2(request.trailer_url, "trailer_url", allow_external=True)
+    for ep in (request.episodes or []):
+        _validate_owned_r2((ep or {}).get("url"), "episode url")
+
+    room_data = request.dict()
+    room_data.update({
+        "id": room_id,
+        "host_uid": uid,
+        "host_name": user.get('name', 'Host'),
+        "created_at": firestore.SERVER_TIMESTAMP,
+        "status": "upcoming" if request.scheduled_start_time else "live",
+        "active_viewers": 0
+    })
+    
+    # Calculate seat layout based on capacity
+    if request.max_seats:
+        rows = max(1, request.max_seats // 10)
+        cols = min(10, request.max_seats)
+        room_data["seat_layout"] = {"rows": rows, "cols": cols, "total": request.max_seats}
+    else:
+        room_data["seat_layout"] = {"rows": 0, "cols": 0, "total": "unlimited"}
+
+
     # --- PERFORM DEDUCTIONS ---
     try:
         user_ref = db.collection("users").document(uid)
@@ -862,7 +924,7 @@ async def create_cinema_room(request: RoomCreateRequest, user: dict = Depends(ge
             w_data = wallet_snapshot.to_dict() if wallet_snapshot.exists else {}
             
             if auracoin_to_deduct > 0:
-                user_coins = float(user_data.get("auraCoins") or user_data.get("auraCoin") or user_data.get("bonusBalance") or 0)
+                user_coins = float(user_data.get("auraCoins") or 0)
                 if user_coins < auracoin_to_deduct:
                     raise HTTPException(status_code=400, detail=f"Insufficient AuraCoins balance. You need {auracoin_to_deduct:,} AuraCoins.")
                     
@@ -878,8 +940,6 @@ async def create_cinema_room(request: RoomCreateRequest, user: dict = Depends(ge
             user_updates = {}
             if auracoin_to_deduct > 0:
                 user_updates["auraCoins"] = firestore.Increment(-auracoin_to_deduct)
-                if "bonusBalance" in user_data:
-                    user_updates["bonusBalance"] = firestore.Increment(-auracoin_to_deduct)
             if referral_to_deduct > 0:
                 user_updates["referralBalance"] = firestore.Increment(-referral_to_deduct)
             if user_updates:
@@ -908,6 +968,32 @@ async def create_cinema_room(request: RoomCreateRequest, user: dict = Depends(ge
                 else:
                     transaction.set(wallet_ref, wallet_updates, merge=True)
 
+            # Create room and trailer in the SAME transaction as the debit.
+            transaction.set(db.collection("cinema_rooms").document(room_id), room_data)
+            if request.trailer_url:
+                trailer_doc_data = {
+                    "title": request.movie_title,
+                    "movie_title": request.movie_title,
+                    "thumbnail": request.movie_cover_image,
+                    "videoUrl": request.trailer_url,
+                    "description": request.description or "",
+                    "category": request.category or "General",
+                    "duration": request.duration or "Trailer",
+                    "release_year": request.release_year or "",
+                    "age_rating": request.age_rating or "",
+                    "director": request.director or "",
+                    "cast": request.cast or "",
+                    "tagline": request.tagline or "",
+                    "roomId": room_id,
+                    "roomName": request.room_name,
+                    "host_uid": uid,
+                    "host_name": user.get('name', 'Host'),
+                    "roomType": request.room_type,
+                    "status": "upcoming" if request.scheduled_start_time else "live",
+                    "createdAt": firestore.SERVER_TIMESTAMP
+                }
+                transaction.set(db.collection("cinema_trailers").document(f"trailer_{room_id}"), trailer_doc_data)
+
             # Record AuraCoins spend activity
             if auracoin_to_deduct > 0:
                 act_ref = db.collection("game_wallets").document(uid).collection("activity").document()
@@ -926,55 +1012,8 @@ async def create_cinema_room(request: RoomCreateRequest, user: dict = Depends(ge
         print(f"Error creating cinema room transaction: {e}")
         raise HTTPException(status_code=400, detail=str(e))
     
-    room_data = request.dict()
-    room_data.update({
-        "id": room_id,
-        "host_uid": uid,
-        "host_name": user.get('name', 'Host'),
-        "created_at": firestore.SERVER_TIMESTAMP,
-        "status": "upcoming" if request.scheduled_start_time else "live",
-        "active_viewers": 0
-    })
-    
-    # Calculate seat layout based on capacity
-    if request.max_seats:
-        rows = max(1, request.max_seats // 10)
-        cols = min(10, request.max_seats)
-        room_data["seat_layout"] = {"rows": rows, "cols": cols, "total": request.max_seats}
-    else:
-        room_data["seat_layout"] = {"rows": 0, "cols": 0, "total": "unlimited"}
-
-    # Save to Firestore
-    db.collection("cinema_rooms").document(room_id).set(room_data)
-    
-    # Automatically register trailer in cinema_trailers with movie details if trailer_url is present
-    if request.trailer_url:
-        try:
-            trailer_doc_data = {
-                "title": request.movie_title,
-                "movie_title": request.movie_title,
-                "thumbnail": request.movie_cover_image,
-                "videoUrl": request.trailer_url,
-                "description": request.description or "",
-                "category": request.category or "General",
-                "duration": request.duration or "Trailer",
-                "release_year": request.release_year or "",
-                "age_rating": request.age_rating or "",
-                "director": request.director or "",
-                "cast": request.cast or "",
-                "tagline": request.tagline or "",
-                "roomId": room_id,
-                "roomName": request.room_name,
-                "host_uid": uid,
-                "host_name": user.get('name', 'Host'),
-                "roomType": request.room_type,
-                "status": "upcoming" if request.scheduled_start_time else "live",
-                "createdAt": firestore.SERVER_TIMESTAMP
-            }
-            db.collection("cinema_trailers").document(f"trailer_{room_id}").set(trailer_doc_data)
-        except Exception as te:
-            print(f"Error registering cinema trailer: {te}")
-    
+    # Validate media URL ownership before persisting the room.
+    # Prevents using another user's R2 objects for streaming or later deletion.
     # Initialize live state in Redis
     initial_state = {
         "status": "waiting" if request.scheduled_start_time else "playing",
@@ -1118,7 +1157,7 @@ async def verify_room_payment(room_id: str, reference: str, user: dict = Depends
                 )
             
             # 1. Grant access pass
-            pass_id = f"pass_{uuid.uuid4().hex}"
+            pass_id = f"pass_{room_id}_{uid}"
             pass_ref = db.collection("room_access_passes").document(pass_id)
             transaction.set(pass_ref, {
                 "room_id": room_id,
@@ -1268,41 +1307,17 @@ async def request_withdrawal(request: WithdrawalRequest, user: dict = Depends(ge
                 
             data = user_snapshot.to_dict() or {}
             
-            # Dedicated vendor balance with fallback for existing records
-            if balance_field == "vendor_balance":
-                if "vendor_balance" in data and float(data.get("vendor_balance", 0) or 0) > 0:
-                    current_balance = float(data.get("vendor_balance", 0) or 0)
-                else:
-                    v_earnings = float(data.get("vendor_earnings", 0) or 0)
-                    if v_earnings == 0:
-                        try:
-                            orders_docs = db.collection("orders").where("vendorId", "==", uid).where("status", "!=", "cancelled").get()
-                            orders_total = sum(float(doc.to_dict().get("totalAmount", 0) or 0) for doc in orders_docs)
-                            v_earnings = orders_total * 0.80
-                        except Exception:
-                            pass
-                    
-                    try:
-                        wd_docs = db.collection("withdrawals").where("user_uid", "==", uid).where("type", "==", "vendor").get()
-                        withdrawn_total = sum(float(doc.to_dict().get("amount", 0) or 0) for doc in wd_docs if doc.to_dict().get("status") not in ["rejected"])
-                    except Exception:
-                        withdrawn_total = 0.0
-                    
-                    current_balance = max(0.0, v_earnings - withdrawn_total)
-            else:
-                current_balance = float(data.get(balance_field, 0) or 0)
+            # Single authoritative balance field; no unbounded scans inside a transaction.
+            current_balance = float(data.get(balance_field, 0) or 0)
             
             if current_balance < amount:
-                raise HTTPException(status_code=400, detail=f"Insufficient {request.balance_type} balance. Available: ₦{current_balance:,.2f}")
+                raise HTTPException(status_code=400, detail=f"Insufficient {request.balance_type} balance. Available: ?{current_balance:,.2f}")
                 
-            # 1. Deduct balance atomically
-            if balance_field == "vendor_balance":
-                new_v_bal = current_balance - amount
-                updates = {"vendor_balance": new_v_bal}
-            else:
-                updates = {balance_field: firestore.Increment(-amount)}
-                if request.balance_type == "funded":
-                    updates["balance"] = firestore.Increment(-amount)
+            # Deduct atomically with Increment to prevent concurrent double-spend
+            updates = {balance_field: firestore.Increment(-amount)}
+            if request.balance_type == "funded":
+                updates["balance"] = firestore.Increment(-amount)
+            new_v_bal = current_balance - amount
             
             transaction.set(user_ref, updates, merge=True)
             
@@ -1471,12 +1486,29 @@ async def process_payout(withdrawal_id: str, action: str, reason: str = None, ad
             return {"success": True, "message": f"Withdrawal rejected and ₦{amount:,.2f} safely refunded to user"}
             
         elif action == "approve":
-            wd_doc = wd_ref.get()
-            if not wd_doc.exists:
-                raise HTTPException(status_code=404, detail="Withdrawal request not found")
-            wd_data = wd_doc.to_dict()
-            if wd_data.get("status") != "pending":
-                raise HTTPException(status_code=400, detail=f"Request has already been {wd_data.get('status')}")
+            # Atomically claim the pending withdrawal before calling the external gateway,
+            # so two concurrent admin approvals cannot initiate duplicate bank transfers.
+            claim_tx = db.transaction()
+            @firestore.transactional
+            def claim_withdrawal(transaction):
+                snap = wd_ref.get(transaction=transaction)
+                if not snap.exists:
+                    raise HTTPException(status_code=404, detail="Withdrawal request not found")
+                data = snap.to_dict()
+                if data.get("status") != "pending":
+                    raise HTTPException(status_code=400, detail=f"Request has already been {data.get('status')}")
+                claim_id = f"claim_{uuid.uuid4().hex}"
+                transaction.update(wd_ref, {
+                    "status": "processing",
+                    "payout_claim_id": claim_id,
+                    "claimed_at": firestore.SERVER_TIMESTAMP
+                })
+                return data, claim_id
+
+            try:
+                wd_data, claim_id = claim_withdrawal(claim_tx)
+            except HTTPException:
+                raise
 
             # Use payout_amount for real transfer
             payout_amount = float(wd_data.get("payout_amount", wd_data["amount"]))
@@ -1493,6 +1525,8 @@ async def process_payout(withdrawal_id: str, action: str, reason: str = None, ad
                 )
             except Exception as net_err:
                 wd_ref.update({
+                    "status": "pending",
+                    "payout_claim_id": firestore.DELETE_FIELD,
                     "last_gateway_error": str(net_err),
                     "gateway_attempted_at": firestore.SERVER_TIMESTAMP
                 })
@@ -1501,6 +1535,8 @@ async def process_payout(withdrawal_id: str, action: str, reason: str = None, ad
             if not payout_resp or not payout_resp.get("status"):
                 err_msg = payout_resp.get("message", "Payment gateway declined transfer") if payout_resp else "Payment provider unavailable"
                 wd_ref.update({
+                    "status": "pending",
+                    "payout_claim_id": firestore.DELETE_FIELD,
                     "last_gateway_error": err_msg,
                     "gateway_attempted_at": firestore.SERVER_TIMESTAMP
                 })
@@ -1509,6 +1545,7 @@ async def process_payout(withdrawal_id: str, action: str, reason: str = None, ad
             # Update Status atomically
             wd_ref.update({
                 "status": "completed",
+                "payout_claim_id": claim_id,
                 "transactpay_payout_ref": payout_resp.get("data", {}).get("transfer_code") or payout_resp.get("data", {}).get("reference"),
                 "processed_at": firestore.SERVER_TIMESTAMP,
                 "processed_by": admin.get("email", "admin")
@@ -1609,7 +1646,8 @@ async def initiate_upload(request: MultipartInitiateRequest, user: dict = Depend
     bucket_name = settings.R2_BUCKET_ASSETS if request.bucket_type == "assets" else settings.R2_BUCKET_MOVIES
     
     # Generate unique key
-    ext = request.file_name.split('.')[-1] if '.' in request.file_name else ''
+    raw_ext = request.file_name.split('.')[-1] if '.' in request.file_name else ''
+    ext = raw_ext if _re.fullmatch(r'[A-Za-z0-9]{1,10}', raw_ext or '') else 'bin'
     object_name = f"{user['uid']}/large_{uuid.uuid4().hex[:8]}.{ext}"
     
     result = initiate_multipart_upload(bucket_name, object_name, request.content_type)
@@ -1690,12 +1728,13 @@ async def delete_cinema_room(room_id: str, current_user = Depends(get_current_us
     episodes = data.get("episodes", [])
     
     try:
-        # Helper to delete from movies bucket
+        is_admin = check_is_admin(current_user)
+        room_owner = data.get("host_uid")
+        # Only delete R2 objects owned by the room host (or explicit admin action).
         def del_movie(url):
-            if url and any(b in url for b in _r2_public_bases()):
-                key = extract_r2_key(url)
+            key = extract_r2_key(url) if url else None
+            if key and is_valid_r2_key(key) and (is_admin or (room_owner and key.startswith(f"{room_owner}/"))):
                 delete_object(settings.R2_BUCKET_MOVIES, key)
-                # Try assets too just in case of old data
                 delete_object(settings.R2_BUCKET_ASSETS, key)
 
         # Delete main movie
@@ -1710,8 +1749,8 @@ async def delete_cinema_room(room_id: str, current_user = Depends(get_current_us
         if trailer_url: del_movie(trailer_url)
             
         # Delete poster from assets
-        if poster_url and any(b in poster_url for b in _r2_public_bases()):
-            poster_key = extract_r2_key(poster_url)
+        poster_key = extract_r2_key(poster_url) if poster_url else None
+        if poster_key and is_valid_r2_key(poster_key) and (is_admin or (room_owner and poster_key.startswith(f"{room_owner}/"))):
             delete_object(settings.R2_BUCKET_ASSETS, poster_key)
             
     except Exception as e:

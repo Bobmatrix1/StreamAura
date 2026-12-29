@@ -130,7 +130,7 @@ async def run_game_loop(game_id: str):
         state["status"] = "convincing"
         state["timer"] = 60
         room_ref.update({"status": "convincing", "timer": 60})
-        await manager.broadcast({"type": "game_update", "state": state}, game_id)
+        await manager.broadcast({"type": "game_update", "state": _public_state(state)}, game_id)
         
         while state["timer"] > 0:
             await asyncio.sleep(1)
@@ -569,7 +569,7 @@ async def run_game_loop(game_id: str):
             })
             # AUTO-DELETE DISABLED: game rooms are kept until deleted manually.
             
-        await manager.broadcast({"type": "game_update", "state": state}, game_id)
+        await manager.broadcast({"type": "game_update", "state": _public_state(state)}, game_id)
         print(f"Game {game_id}: Loop completed successfully")
     except Exception as e:
         print(f"ERROR in run_game_loop for {game_id}: {str(e)}")
@@ -738,10 +738,13 @@ async def game_websocket_endpoint(websocket: WebSocket, game_id: str, token: str
                 print(f"Firestore error during WS init: {str(fe)}")
                 manager.game_states[game_id] = { "status": "waiting", "participants": [], "messages": [], "choices": {} }
 
-        # Send initial state
+        # Send initial state with unrevealed choices obscured
+        initial_state = dict(manager.game_states[game_id])
+        if initial_state.get("status") not in ("revealing", "round_finished", "finished"):
+            initial_state["choices"] = {k: True for k in (initial_state.get("choices") or {})}
         await websocket.send_json({
             "type": "game_update",
-            "state": manager.game_states[game_id]
+            "state": initial_state
         })
 
         while True:
@@ -868,7 +871,7 @@ async def game_websocket_endpoint(websocket: WebSocket, game_id: str, token: str
                             state["status"] = "waiting"
                             state["is_loop_running"] = False
                             room_ref.update({"status": "waiting"})
-                            await manager.broadcast({"type": "game_update", "state": state}, game_id)
+                            await manager.broadcast({"type": "game_update", "state": _public_state(state)}, game_id)
                     except Exception as e:
                         state["is_loop_running"] = False
                         print(f"Error picking players: {str(e)}")
@@ -908,10 +911,23 @@ async def game_websocket_endpoint(websocket: WebSocket, game_id: str, token: str
                     if is_admin_action:
                         print(f"MANUAL DELETE: Room {game_id} by {uid}")
                         try:
-                            # Refund unspent prize and unplayed participant entry fees
-                            room_doc = room_ref.get()
-                            if room_doc.exists:
-                                r_data = room_doc.to_dict()
+                            # Atomic idempotency claim: only one delete/refund path can win.
+                            @firestore.transactional
+                            def claim_room_deletion(transaction):
+                                snap = room_ref.get(transaction=transaction)
+                                if not snap.exists:
+                                    return None
+                                d = snap.to_dict() or {}
+                                if d.get("status") == "deleted" or d.get("refunded_at"):
+                                    return None
+                                transaction.update(room_ref, {
+                                    "status": "deleted",
+                                    "refunded_at": firestore.SERVER_TIMESTAMP
+                                })
+                                return d
+
+                            r_data = claim_room_deletion(db.transaction())
+                            if r_data:
                                 if r_data.get("status") in ["waiting", "selecting", "convincing", "choosing", "sudden_death", "revealing", "round_finished"]:
                                     h_uid = r_data.get("hostUid")
                                     tot_rounds = r_data.get("numberOfRounds", 1) if r_data.get("isMultipleRounds") else 1
@@ -943,7 +959,7 @@ async def game_websocket_endpoint(websocket: WebSocket, game_id: str, token: str
                                                 "timestamp": firestore.SERVER_TIMESTAMP
                                             })
 
-                                    e_fee = float(r_data.get("entryFee", 0) or 0)
+                                    e_fee = float(r_data.get("entryFee", 0) or 0) if r_data.get("status") == "waiting" else 0
                                     e_type = r_data.get("entryType", "cash")
                                     parts = r_data.get("participants", [])
                                     for p in parts:
@@ -975,8 +991,9 @@ async def game_websocket_endpoint(websocket: WebSocket, game_id: str, token: str
                                 "state": {"status": "deleted", "message": "Room has been closed by the host."}
                             }, game_id)
                             
-                            # 2. Delete from Firestore
-                            room_ref.delete()
+                            # 2. Delete from Firestore (only if claim succeeded; status already marked deleted)
+                            if r_data:
+                                room_ref.delete()
                             
                             # 3. Close all active WebSockets
                             if game_id in manager.active_connections:

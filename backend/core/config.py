@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     R2_BUCKET_MOVIES: str = os.getenv("R2_BUCKET_MOVIES", "")
     R2_PUBLIC_BASE_URL: str = os.getenv("R2_PUBLIC_BASE_URL", "")
     R2_MOVIES_PUBLIC_BASE_URL: str = os.getenv("R2_MOVIES_PUBLIC_BASE_URL", "")
+    ENABLE_SANDBOX_PAYMENTS: bool = os.getenv("ENABLE_SANDBOX_PAYMENTS", "").lower() in ("1", "true", "yes")
+    TRANSACTPAY_WEBHOOK_SECRET: str = os.getenv("TRANSACTPAY_WEBHOOK_SECRET", "")
     
     # Paystack
     PAYSTACK_SECRET_KEY: str = os.getenv("PAYSTACK_SECRET_KEY", "")

@@ -132,33 +132,9 @@ async def verify_transaction(reference: str):
         print(f"TransactPay API status check exception: {str(e)}")
         message = f"API Check Error: {str(e)}"
         
-    # Sandbox/Test Mode Fallback:
-    # If the real API call fails or decryption fails in test/sandbox mode,
-    # we fall back to parsing the reference string to allow developers to test successfully!
-    is_test_mode = (
-        "TEST" in (settings.TRANSACTPAY_SECRET_KEY or "") or 
-        "TEST" in (settings.TRANSACTPAY_PUBLIC_KEY or "")
-    )
-    
-    if not is_success and is_test_mode:
-        parts = reference.split("_")
-        if reference.startswith("deposit_") and len(parts) >= 3:
-            try:
-                amount_naira = float(parts[2])
-                is_success = True
-                message = "Mock verification successful (sandbox fallback active)"
-                print(f"SANDBOX FALLBACK SUCCESS: reference={reference}, amount={amount_naira}")
-            except ValueError:
-                pass
-        elif reference.startswith("ticket_") and len(parts) >= 4:
-            try:
-                amount_naira = float(parts[3])
-                is_success = True
-                message = "Mock verification successful (sandbox fallback active)"
-                print(f"SANDBOX FALLBACK SUCCESS: reference={reference}, amount={amount_naira}")
-            except ValueError:
-                pass
-                
+    # Reference-string sandbox parsing removed: it allowed unsigned balance forgery.
+    # Verification must come from the payment gateway response only.
+
     return {
         "status": is_success,
         "message": message,
@@ -325,10 +301,7 @@ async def resolve_account_number(account_number: str, bank_code: str):
             print(f"Paystack account resolution bridge error: {str(e)}")
 
     # Fallback 2: Sandbox / Test Mode Mock (to ensure developers can test cashout without NIP downtime)
-    is_test_mode = (
-        "TEST" in (settings.TRANSACTPAY_SECRET_KEY or "") or 
-        "TEST" in (settings.TRANSACTPAY_PUBLIC_KEY or "")
-    )
+    is_test_mode = bool(getattr(settings, "ENABLE_SANDBOX_PAYMENTS", False))
     
     if is_test_mode:
         return {
@@ -390,10 +363,7 @@ async def initiate_payout(amount_naira: float, account_number: str, bank_code: s
                 }
             
             # Fallback for sandbox/test mode if API fails (e.g. insufficient funds in test account)
-            is_test_mode = (
-                "TEST" in (settings.TRANSACTPAY_SECRET_KEY or "") or 
-                "TEST" in (settings.TRANSACTPAY_PUBLIC_KEY or "")
-            )
+            is_test_mode = bool(getattr(settings, "ENABLE_SANDBOX_PAYMENTS", False))
             if is_test_mode:
                 print(f"SANDBOX PAYOUT FALLBACK: {res_data.get('message')}")
                 return {
@@ -413,10 +383,7 @@ async def initiate_payout(amount_naira: float, account_number: str, bank_code: s
     except Exception as e:
         print(f"TransactPay payout API exception: {str(e)}")
         # Check if test mode fallback applies
-        is_test_mode = (
-            "TEST" in (settings.TRANSACTPAY_SECRET_KEY or "") or 
-            "TEST" in (settings.TRANSACTPAY_PUBLIC_KEY or "")
-        )
+        is_test_mode = bool(getattr(settings, "ENABLE_SANDBOX_PAYMENTS", False))
         if is_test_mode:
             return {
                 "status": True,

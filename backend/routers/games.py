@@ -596,7 +596,8 @@ async def delete_game_room(game_id: str, user: dict = Depends(get_current_user))
                             "timestamp": firestore.SERVER_TIMESTAMP
                         })
 
-                entry_fee = float(data.get("entryFee", 0) or 0)
+                # Only refund entry fees when no round has started; mid-round fees are already distributed.
+                entry_fee = float(data.get("entryFee", 0) or 0) if data.get("status") == "waiting" else 0
                 entry_type = data.get("entryType", "cash")
                 participants = data.get("participants", [])
                 for p in participants:
