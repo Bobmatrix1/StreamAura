@@ -208,48 +208,8 @@ export const sendGlobalNotification = async (
     console.warn('Backend broadcast failed, attempting direct Firestore broadcast...', error);
   }
 
-  // 2. Direct Firestore Broadcast Fallback
-  try {
-    const usersSnapshot = await getDocs(query(collection(db, 'users'), limit(500)));
-    const batch = writeBatch(db);
-    let count = 0;
-
-    usersSnapshot.docs.forEach(userDoc => {
-      const notifDoc = doc(collection(db, 'users', userDoc.id, 'notifications'));
-      const notifData: Record<string, any> = {
-        title: payload.title,
-        message: payload.message || '',
-        link: payload.link || null,
-        imageUrl: payload.imageUrl || null,
-        buttonText: payload.buttonText || null,
-        adId: payload.adId || null,
-        type: payload.type || 'ad',
-        badgeText: payload.badgeText || null,
-        read: false,
-        timestamp: Date.now()
-      };
-      if (payload.imageUrls && payload.imageUrls.length > 0) {
-        notifData.imageUrls = payload.imageUrls;
-      }
-      if (payload.carouselSlides && payload.carouselSlides.length > 0) {
-        notifData.carouselSlides = sanitizeFirestoreObject(payload.carouselSlides);
-      }
-      if (payload.endDate) {
-        notifData.endDate = payload.endDate;
-      }
-      if (payload.adType) {
-        notifData.adType = payload.adType;
-      }
-      batch.set(notifDoc, notifData);
-      count++;
-    });
-
-    await batch.commit();
-    return { success: true, delivered_to: count };
-  } catch (directErr: any) {
-    console.error('Direct Firestore broadcast failed:', directErr);
-    return { success: false, error: directErr?.message || 'Failed to broadcast' };
-  }
+  // No client-side fanout fallback: backend broadcast is the only supported path.
+  return { success: false, error: 'Broadcast API unavailable. Please try again.' };
 };
 
 export const broadcastAdNotification = async (ad: {
