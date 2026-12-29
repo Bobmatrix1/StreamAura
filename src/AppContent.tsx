@@ -385,6 +385,10 @@ export const AppContent: React.FC = () => {
   // Synchronize browser history / mobile back button with our navigation stack
   useEffect(() => {
     const handlePopState = () => {
+      if ((window as any).__AURA_CINEMA_ROOM_ACTIVE__) {
+        return; // CinemaRoom handles back gesture to close the live room.
+      }
+
       const raw = sessionStorage.getItem('aura_nav_stack');
       let stack: ViewType[] = ['home'];
       try {

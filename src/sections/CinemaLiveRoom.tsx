@@ -1488,13 +1488,23 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
         onMouseMove={handleMouseMoveControls}
         className="flex-1 flex flex-col relative h-full min-h-0 bg-black overflow-hidden"
       >
+        {/* Persistent Exit Button (always visible) */}
+        <div className="absolute top-3 left-3 z-[60] pointer-events-auto">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onLeave}
+            className="text-white/90 hover:text-white hover:bg-white/10 rounded-full h-9 w-9 border border-white/10 bg-black/35 backdrop-blur-md shadow-lg"
+            title="Leave room"
+          >
+            <LogOut className="w-4 h-4 rotate-180" />
+          </Button>
+        </div>
+
         {/* Top Header Overlay */}
-        <div className={`absolute top-0 left-0 right-0 z-50 p-3 md:p-4 bg-gradient-to-b from-black/90 via-black/45 to-transparent transition-opacity duration-300 pointer-events-none ${(areControlsVisible && !controlsLocked) ? 'opacity-100' : 'opacity-0'}`}>
+        <div className={`absolute top-0 left-0 right-0 z-50 p-3 md:p-4 pl-14 md:pl-16 bg-gradient-to-b from-black/90 via-black/45 to-transparent transition-opacity duration-300 pointer-events-none ${(areControlsVisible && !controlsLocked) ? 'opacity-100' : 'opacity-0'}`}>
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 pointer-events-auto min-w-0">
-              <Button variant="ghost" size="icon" onClick={onLeave} className="text-white/90 hover:text-white hover:bg-white/10 rounded-full h-9 w-9 shrink-0 border border-white/10 bg-black/20 backdrop-blur-md">
-                 <LogOut className="w-4 h-4 rotate-180" />
-              </Button>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <h2 className="text-white font-semibold text-sm md:text-base tracking-tight truncate">{roomData?.room_name}</h2>

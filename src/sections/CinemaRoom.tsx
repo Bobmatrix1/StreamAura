@@ -129,11 +129,33 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
   const [isVerifyingPayment, setIsVerifyingPayment] = useState(false);
 
   useEffect(() => {
+    (window as any).__AURA_CINEMA_ROOM_ACTIVE__ = !!activeRoom;
     window.dispatchEvent(new CustomEvent('cinema:room', { detail: { active: !!activeRoom } }));
     return () => {
+      (window as any).__AURA_CINEMA_ROOM_ACTIVE__ = false;
       window.dispatchEvent(new CustomEvent('cinema:room', { detail: { active: false } }));
     };
   }, [activeRoom]);
+
+  // Mobile back gesture: close live room instead of exiting the app.
+  useEffect(() => {
+    if (!activeRoom) return;
+    try {
+      window.history.pushState({ auraCinemaRoom: true, roomId: activeRoom.id }, '', window.location.pathname);
+    } catch {}
+
+    const onPopState = () => {
+      if ((window as any).__AURA_CINEMA_ROOM_ACTIVE__) {
+        setActiveRoom(null);
+        sessionStorage.removeItem('aura_active_cinema_room_id');
+        try {
+          window.history.pushState({ auraNav: true, view: 'cinema' }, '', window.location.pathname);
+        } catch {}
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [activeRoom?.id]);
   const [roomToDelete, setRoomToDelete] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
