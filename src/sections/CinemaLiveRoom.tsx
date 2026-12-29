@@ -111,6 +111,19 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   const [scrubTime, setScrubTime] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [controlsLocked, setControlsLocked] = useState(false);
+  const [isLandscapeViewport, setIsLandscapeViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth > window.innerHeight : false
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsLandscapeViewport(window.innerWidth > window.innerHeight);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
   const [volume, setVolume] = useState(1);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
   const [areControlsVisible, setAreControlsVisible] = useState(true);
@@ -1467,7 +1480,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
 
                  {/* Control Action Buttons */}
                  <div className="flex flex-col gap-2.5">
-                    {isCinemaFullscreenActive ? (
+                    {(isCinemaFullscreenActive || (isLandscapeViewport && window.innerWidth < 1024)) ? (
                       <div className="flex flex-col items-center gap-2">
                         <div className="flex items-center justify-center gap-8 sm:gap-10 w-full">
                           {canControl ? (
