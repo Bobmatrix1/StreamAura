@@ -952,7 +952,6 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   const progressPercent = duration > 0 ? (displayCurrentTime / duration) * 100 : 0;
 
   const chatPanel = (
-      {/* Persistent Chat Sidebar */}
       <AnimatePresence>
         {showChat && (
           <motion.div
