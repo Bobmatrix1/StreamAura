@@ -32,17 +32,26 @@ router = APIRouter()
 def get_db():
     return firestore.client()
 
+_ADMIN_CACHE: dict = {}
+
 def check_is_admin(user: dict) -> bool:
     if user.get("admin") or user.get("isAdmin"):
         return True
+    uid = user.get("uid")
+    if not uid:
+        return False
+    cached = _ADMIN_CACHE.get(uid)
+    if cached and (time.time() - cached[0]) < 300:
+        return cached[1]
     try:
         db = get_db()
-        user_doc = db.collection("users").document(user["uid"]).get()
-        if user_doc.exists and user_doc.to_dict().get("isAdmin", False):
-            return True
+        user_doc = db.collection("users").document(uid).get()
+        is_admin = bool(user_doc.exists and user_doc.to_dict().get("isAdmin", False))
+        _ADMIN_CACHE[uid] = (time.time(), is_admin)
+        return is_admin
     except Exception as e:
-        print(f"Error checking admin status: {e}")
-    return False
+        print(f"Error checking admin status: {type(e).__name__}: {e}")
+        return False
 
 def check_is_movie_manager(user: dict) -> bool:
     if check_is_admin(user):
@@ -525,7 +534,22 @@ async def get_cinema_stream_url(
     except HTTPException:
         raise
     except Exception as e:
-        print(f"Cinema stream-url error: {type(e).__name__}: {e}")
+        print(f"Cinema stream-url error (using direct URL fallback): {type(e).__name__}: {e}")
+        # If Firestore is throttled/unavailable, still resolve the client-provided R2 URL
+        # so playback continues. Firebase ID token auth has already passed in the dependency.
+        if url:
+            try:
+                if is_r2_url(url):
+                    key = extract_r2_key(url)
+                    if key:
+                        signed = get_presigned_stream_url(key, settings.R2_BUCKET_MOVIES)
+                        if not signed:
+                            signed = get_presigned_stream_url(key, settings.R2_BUCKET_ASSETS)
+                        if signed:
+                            return {"success": True, "stream_url": signed, "key": key, "original_url": url}
+            except Exception as sign_err:
+                print(f"Fallback presign error: {type(sign_err).__name__}: {sign_err}")
+            return {"success": True, "stream_url": url, "original_url": url, "fallback": True}
         origin = request.headers.get("origin")
         return JSONResponse(
             status_code=502,

@@ -195,11 +195,15 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, token: str = No
             
         is_admin = bool(decoded_token.get("admin") or decoded_token.get("isAdmin", False))
         if not is_admin:
-            db = firestore.client()
-            user_doc = db.collection("users").document(uid).get()
-            if user_doc.exists:
-                u_data = user_doc.to_dict() or {}
-                is_admin = bool(u_data.get("isAdmin", False) or u_data.get("role") == "admin" or u_data.get("is_admin", False))
+            try:
+                db = firestore.client()
+                user_doc = db.collection("users").document(uid).get()
+                if user_doc.exists:
+                    u_data = user_doc.to_dict() or {}
+                    is_admin = bool(u_data.get("isAdmin", False) or u_data.get("role") == "admin" or u_data.get("is_admin", False))
+            except Exception as fs_err:
+                # Firebase ID token is valid; do not fail the WS connection if Firestore is throttled.
+                print(f"Cinema WS admin lookup skipped (Firestore): {type(fs_err).__name__}: {fs_err}")
     except Exception as e:
         print(f"Cinema WS Auth Verification Failed: {e}")
         await websocket.close(code=4002, reason=f"Authentication failed: {str(e)}")
