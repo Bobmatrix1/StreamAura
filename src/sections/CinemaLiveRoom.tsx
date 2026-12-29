@@ -1358,6 +1358,39 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                  Your browser does not support the video tag.
                </video>
 
+               {/* Netflix-style Center Transport (Landscape/Fullscreen) */}
+               {(isCinemaFullscreenActive || (isLandscapeViewport && typeof window !== 'undefined' && window.innerWidth < 1024)) && !controlsLocked && (
+                 <div className={`absolute inset-0 z-30 flex items-center justify-center pointer-events-none transition-opacity duration-300 ${areControlsVisible ? 'opacity-100' : 'opacity-0'}`}>
+                   <div className="flex items-center justify-center gap-10 sm:gap-16 pointer-events-auto">
+                     <button
+                       onClick={() => canControl && handleSkipTime(-10)}
+                       className={`h-14 w-14 sm:h-16 sm:w-16 rounded-full text-white/90 hover:bg-white/10 transition-colors inline-flex flex-col items-center justify-center ${!canControl ? 'opacity-40 cursor-default' : ''}`}
+                       title="Rewind 10 seconds"
+                     >
+                       <RotateCcw className="w-8 h-8 sm:w-9 sm:h-9" />
+                       <span className="text-[10px] leading-none mt-0.5 font-semibold">10</span>
+                     </button>
+
+                     <button
+                       onClick={() => canControl ? handleHostPlayPause() : undefined}
+                       className={`w-16 h-16 sm:w-20 sm:h-20 shrink-0 aspect-square rounded-full bg-white/95 text-black hover:scale-105 inline-flex items-center justify-center shadow-2xl transition-transform active:scale-95 ${!canControl ? 'opacity-80' : ''}`}
+                       title={roomState?.status === 'playing' ? 'Pause' : 'Play'}
+                     >
+                       {roomState?.status === 'playing' ? <Pause className="w-7 h-7 sm:w-8 sm:h-8 fill-current" /> : <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-1" />}
+                     </button>
+
+                     <button
+                       onClick={() => canControl && handleSkipTime(10)}
+                       className={`h-14 w-14 sm:h-16 sm:w-16 rounded-full text-white/90 hover:bg-white/10 transition-colors inline-flex flex-col items-center justify-center ${!canControl ? 'opacity-40 cursor-default' : ''}`}
+                       title="Forward 10 seconds"
+                     >
+                       <RotateCw className="w-8 h-8 sm:w-9 sm:h-9" />
+                       <span className="text-[10px] leading-none mt-0.5 font-semibold">10</span>
+                     </button>
+                   </div>
+                 </div>
+               )}
+
                {/* Video Error Screen */}
                {videoError && (
                  <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/90 p-8 text-center gap-4 backdrop-blur-md">
@@ -1434,15 +1467,15 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
            )}
 
            {/* Professional Custom Control Bar */}
-           <div className={`absolute bottom-0 left-0 right-0 p-2 sm:p-3 md:p-5 bg-gradient-to-t from-black/95 via-black/70 to-transparent transition-opacity duration-300 z-40 ${(areControlsVisible && !controlsLocked) ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
-              <div className="flex flex-col gap-3 max-w-5xl mx-auto w-full rounded-2xl border border-white/10 bg-black/30 backdrop-blur-md p-2.5 sm:p-3 md:p-4 shadow-[0_8px_30px_rgba(0,0,0,0.35)] overflow-hidden">
+           <div className={`absolute bottom-0 left-0 right-0 p-2 sm:p-3 md:p-4 bg-gradient-to-t from-black/95 via-black/60 to-transparent transition-opacity duration-300 z-40 ${(areControlsVisible && !controlsLocked) ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+              <div className={`flex flex-col ${ (isCinemaFullscreenActive || (isLandscapeViewport && typeof window !== 'undefined' && window.innerWidth < 1024)) ? 'gap-1.5 max-w-6xl px-1 sm:px-2' : 'gap-3 max-w-5xl rounded-2xl border border-white/10 bg-black/30 backdrop-blur-md p-2.5 sm:p-3 md:p-4 shadow-[0_8px_30px_rgba(0,0,0,0.35)] overflow-hidden'} mx-auto w-full`}>
                  {/* Next Episode Button for Series */}
                  {isSeries && canControl && (
-                    <div className="flex justify-center">
-                       <Button 
+                    <div className={`flex ${(isCinemaFullscreenActive || (isLandscapeViewport && typeof window !== 'undefined' && window.innerWidth < 1024)) ? 'justify-end' : 'justify-center'}`}>
+                       <Button
                          onClick={handleNextEpisode}
                          disabled={currentEpIndex >= episodes.length - 1}
-                         className="bg-purple-600 hover:bg-purple-500 text-white font-black uppercase tracking-widest text-[9px] md:text-[10px] h-8 md:h-9 gap-2 shadow-lg shadow-purple-600/20 rounded-xl px-4"
+                         className={`${(isCinemaFullscreenActive || (isLandscapeViewport && typeof window !== 'undefined' && window.innerWidth < 1024)) ? 'h-8 px-3 text-[10px] bg-white/10 hover:bg-white/20 border border-white/10 shadow-none' : 'bg-purple-600 hover:bg-purple-500 shadow-lg shadow-purple-600/20 h-8 md:h-9 px-4 text-[9px] md:text-[10px]'} text-white font-semibold tracking-wide gap-2 rounded-xl`}
                        >
                          Next Episode <ChevronRight className="w-4 h-4" />
                        </Button>
@@ -1450,13 +1483,13 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                  )}
 
                  {/* Interactive Scrubber Bar */}
-                 <div className="flex items-center gap-3">
-                    <span className="text-[10px] font-mono text-white/70 font-bold min-w-[40px] text-right">
+                 <div className="flex items-center gap-2 sm:gap-3">
+                    <span className="text-[10px] sm:text-[11px] font-mono text-white/80 min-w-[38px] text-right">
                        {formatTime(displayCurrentTime)}
                     </span>
-                    
-                    <div className="relative flex-1 group/bar py-2 flex items-center">
-                       <input 
+
+                    <div className="relative flex-1 group/bar py-1.5 flex items-center">
+                       <input
                          type="range"
                          min={0}
                          max={duration || 100}
@@ -1473,76 +1506,109 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                        />
                     </div>
 
-                    <span className="text-[10px] font-mono text-white/50 font-bold min-w-[40px]">
+                    <span className="text-[10px] sm:text-[11px] font-mono text-white/70 min-w-[38px]">
                        {formatTime(duration)}
                     </span>
                  </div>
 
                  {/* Control Action Buttons */}
-                 <div className="flex flex-col gap-2.5">
-                    {(isCinemaFullscreenActive || (isLandscapeViewport && window.innerWidth < 1024)) ? (
-                      <div className="flex flex-col items-center gap-2">
-                        <div className="flex items-center justify-center gap-8 sm:gap-10 w-full">
-                          {canControl ? (
-                            <button
-                              onClick={() => handleSkipTime(-10)}
-                              className="h-12 w-12 shrink-0 rounded-full text-white/90 hover:text-white hover:bg-white/10 transition-colors inline-flex flex-col items-center justify-center"
-                              title="Rewind 10 seconds"
-                            >
-                              <RotateCcw className="w-7 h-7" />
-                              <span className="text-[10px] leading-none mt-0.5 font-semibold">10</span>
-                            </button>
-                          ) : <div className="w-12 h-12" />}
-
-                          {canControl ? (
-                            <button
-                              onClick={() => handleHostPlayPause()}
-                              className="w-14 h-14 shrink-0 aspect-square rounded-full bg-white text-black hover:scale-105 inline-flex items-center justify-center shadow-lg transition-transform active:scale-95"
-                              title={roomState?.status === 'playing' ? 'Pause Theater' : 'Play Theater'}
-                            >
-                              {roomState?.status === 'playing' ? <Pause className="w-6 h-6 fill-current" /> : <Play className="w-6 h-6 fill-current ml-0.5" />}
-                            </button>
-                          ) : (
-                            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10 shrink-0">
-                              <Radio className="w-3.5 h-3.5 text-rose-500 animate-pulse" />
-                              <span className="text-[10px] font-semibold tracking-wide text-white/75">Synced</span>
-                            </div>
-                          )}
-
-                          {canControl ? (
-                            <button
-                              onClick={() => handleSkipTime(10)}
-                              className="h-12 w-12 shrink-0 rounded-full text-white/90 hover:text-white hover:bg-white/10 transition-colors inline-flex flex-col items-center justify-center"
-                              title="Forward 10 seconds"
-                            >
-                              <RotateCw className="w-7 h-7" />
-                              <span className="text-[10px] leading-none mt-0.5 font-semibold">10</span>
-                            </button>
-                          ) : <div className="w-12 h-12" />}
+                 <div className="flex flex-col gap-2">
+                    {(isCinemaFullscreenActive || (isLandscapeViewport && typeof window !== 'undefined' && window.innerWidth < 1024)) ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <button
+                            onClick={handleToggleAudioMute}
+                            className={`h-9 flex items-center gap-1.5 px-2.5 rounded-xl border transition-all shrink-0 ${
+                              isAudioMuted || volume === 0
+                                ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                                : 'bg-white/5 border-white/10 text-white/80 hover:text-white hover:bg-white/10'
+                            }`}
+                            title={isAudioMuted || volume === 0 ? 'Unmute' : 'Mute'}
+                          >
+                             {isAudioMuted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                             <span className={`hidden sm:inline text-[10px] font-semibold tracking-wide ${isAudioMuted || volume === 0 ? 'text-rose-400' : ''}`}>
+                               {isAudioMuted || volume === 0 ? 'Muted' : 'Mute'}
+                             </span>
+                          </button>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            value={isAudioMuted ? 0 : volume}
+                            onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
+                            className="w-16 sm:w-24 h-1 bg-white/20 rounded-full appearance-none accent-primary cursor-pointer"
+                          />
                         </div>
 
-                        <button
-                          onClick={() => {
-                            requestSync();
-                            if (videoRef.current && roomState) {
-                              isProgrammaticUpdateRef.current = true;
-                              const v = videoRef.current;
-                              if (typeof roomState.movieTime === 'number') v.currentTime = roomState.movieTime;
-                              if (roomState.status === 'playing') v.play().catch(() => {});
-                              else v.pause();
-                              setTimeout(() => { isProgrammaticUpdateRef.current = false; }, 350);
-                            }
-                            toast.success(isOutOfSync ? 'Syncing to host playback...' : 'Already in sync');
-                          }}
-                          className={`h-8 px-3 rounded-full border transition-colors text-[10px] font-semibold tracking-wide shrink-0 ${
-                            isOutOfSync
-                              ? 'bg-amber-500/15 border-amber-500/35 text-amber-300 hover:bg-amber-500/25'
-                              : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
-                          }`}
-                          title={isOutOfSync ? 'Sync now' : 'In sync'}
-                        >
-                          {isOutOfSync ? 'Not in sync' : 'In sync'}
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0 ml-auto">
+                          <button
+                            onClick={() => {
+                              requestSync();
+                              if (videoRef.current && roomState) {
+                                isProgrammaticUpdateRef.current = true;
+                                const v = videoRef.current;
+                                if (typeof roomState.movieTime === 'number') v.currentTime = roomState.movieTime;
+                                if (roomState.status === 'playing') v.play().catch(() => {});
+                                else v.pause();
+                                setTimeout(() => { isProgrammaticUpdateRef.current = false; }, 350);
+                              }
+                              toast.success(isOutOfSync ? 'Syncing to host playback...' : 'Already in sync');
+                            }}
+                            className={`h-8 px-3 rounded-full border transition-colors text-[10px] font-semibold tracking-wide shrink-0 ${
+                              isOutOfSync
+                                ? 'bg-amber-500/15 border-amber-500/35 text-amber-300 hover:bg-amber-500/25'
+                                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
+                            }`}
+                            title={isOutOfSync ? 'Sync now' : 'In sync'}
+                          >
+                            {isOutOfSync ? 'Not in sync' : 'In sync'}
+                          </button>
+
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={toggleChatVisibility}
+                            className="text-white/75 hover:text-white hover:bg-white/10 rounded-xl h-9 w-9 hidden md:inline-flex border border-white/10 bg-white/5 shrink-0"
+                            title={showChat ? "Hide Chat" : "Show Chat"}
+                          >
+                             <MessageSquare className="w-4 h-4" />
+                          </Button>
+
+                          {Math.max(viewers, 1) <= 1 && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                setControlsLocked((v) => {
+                                  const next = !v;
+                                  if (next) {
+                                    setAreControlsVisible(true);
+                                    if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+                                    controlsTimeoutRef.current = setTimeout(() => setAreControlsVisible(false), 2000);
+                                  } else {
+                                    setAreControlsVisible(true);
+                                  }
+                                  return next;
+                                });
+                              }}
+                              className={`rounded-xl h-9 w-9 shrink-0 border ${controlsLocked ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 border-amber-500/30' : 'text-white/75 hover:text-white hover:bg-white/10 border-white/10 bg-white/5'}`}
+                              title={controlsLocked ? "Unlock Controls" : "Lock Controls"}
+                            >
+                               {controlsLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+                            </Button>
+                          )}
+
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={handleToggleFullscreen}
+                            className={`text-white/85 hover:text-white hover:bg-white/10 rounded-xl h-9 w-9 shrink-0 border border-white/10 bg-white/5 ${isCinemaFullscreenActive ? 'bg-white/10' : ''}`}
+                            title={isCinemaFullscreenActive ? "Exit Fullscreen" : "Fullscreen"}
+                          >
+                             {isCinemaFullscreenActive ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+                          </Button>
+                        </div>
                       </div>
                     ) : (
                       <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2">
@@ -1614,111 +1680,79 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between gap-2">
-                       <div className="flex items-center gap-2 min-w-0">
-                          <button
-                            onClick={handleToggleAudioMute}
-                            className={`h-9 flex items-center gap-1.5 px-2.5 rounded-xl border transition-all shrink-0 ${
-                              isAudioMuted || volume === 0
-                                ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
-                                : 'bg-white/5 border-white/10 text-white/80 hover:text-white hover:bg-white/10'
-                            }`}
-                            title={isAudioMuted || volume === 0 ? 'Unmute' : 'Mute'}
-                          >
-                             {isAudioMuted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                             <span className={`hidden sm:inline text-[10px] font-semibold tracking-wide ${isAudioMuted || volume === 0 ? 'text-rose-400' : ''}`}>
-                               {isAudioMuted || volume === 0 ? 'Muted' : 'Mute'}
-                             </span>
-                          </button>
-                          <input
-                            type="range"
-                            min={0}
-                            max={1}
-                            step={0.05}
-                            value={isAudioMuted ? 0 : volume}
-                            onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
-                            className="w-16 sm:w-20 md:w-24 h-1 bg-white/20 rounded-full appearance-none accent-primary cursor-pointer"
-                          />
-                       </div>
-
-                       <div className="flex items-center gap-2 shrink-0 ml-auto">
-                         <Button
-                           variant="ghost"
-                           size="icon"
-                           onClick={toggleChatVisibility}
-                           className="text-white/75 hover:text-white hover:bg-white/10 rounded-xl h-9 w-9 hidden md:inline-flex border border-white/10 bg-white/5 shrink-0"
-                           title={showChat ? "Hide Chat" : "Show Chat"}
-                         >
-                            <MessageSquare className="w-4 h-4" />
-                         </Button>
-
-                         {Math.max(viewers, 1) <= 1 && (
-                           <Button
-                             variant="ghost"
-                             size="icon"
-                             onClick={() => {
-                               setControlsLocked((v) => {
-                                 const next = !v;
-                                 if (next) {
-                                   setAreControlsVisible(true);
-                                   if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
-                                   controlsTimeoutRef.current = setTimeout(() => setAreControlsVisible(false), 2000);
-                                 } else {
-                                   setAreControlsVisible(true);
-                                 }
-                                 return next;
-                               });
-                             }}
-                             className={`rounded-xl h-9 w-9 shrink-0 border ${controlsLocked ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 border-amber-500/30' : 'text-white/75 hover:text-white hover:bg-white/10 border-white/10 bg-white/5'}`}
-                             title={controlsLocked ? "Unlock Controls" : "Lock Controls"}
+                    {!(isCinemaFullscreenActive || (isLandscapeViewport && typeof window !== 'undefined' && window.innerWidth < 1024)) && (
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                           <button
+                             onClick={handleToggleAudioMute}
+                             className={`h-9 flex items-center gap-1.5 px-2.5 rounded-xl border transition-all shrink-0 ${
+                               isAudioMuted || volume === 0
+                                 ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                                 : 'bg-white/5 border-white/10 text-white/80 hover:text-white hover:bg-white/10'
+                             }`}
+                             title={isAudioMuted || volume === 0 ? 'Unmute' : 'Mute'}
                            >
-                              {controlsLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
-                           </Button>
-                         )}
+                              {isAudioMuted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                              <span className={`hidden sm:inline text-[10px] font-semibold tracking-wide ${isAudioMuted || volume === 0 ? 'text-rose-400' : ''}`}>
+                                {isAudioMuted || volume === 0 ? 'Muted' : 'Mute'}
+                              </span>
+                           </button>
+                           <input
+                             type="range"
+                             min={0}
+                             max={1}
+                             step={0.05}
+                             value={isAudioMuted ? 0 : volume}
+                             onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
+                             className="w-16 sm:w-20 md:w-24 h-1 bg-white/20 rounded-full appearance-none accent-primary cursor-pointer"
+                           />
+                        </div>
 
-                         <Button
-                           variant="ghost"
-                           size="icon"
-                           onClick={handleToggleFullscreen}
-                           className={`text-white/85 hover:text-white hover:bg-white/10 rounded-xl h-9 w-9 shrink-0 border border-white/10 bg-white/5 ${isFullscreen ? 'bg-white/10' : ''}`}
-                           title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
-                         >
-                            {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
-                         </Button>
-                       </div>
-                    </div>
-
-                    {(isSpeaking || isLocalTalking) && !isAudioMuted && (
-                      <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[9px] font-semibold tracking-wide w-fit">
-                        <Volume2 className="w-3 h-3 text-amber-400" />
-                        <span>Ducking 25%</span>
-                      </div>
-                    )}
-
-                    {isVoiceEligible && (
-                      <div className="hidden md:flex items-center gap-2">
-                        {isMutedAll && !canControl ? (
-                          <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-[10px] font-semibold tracking-wide">
-                            <MicOff className="w-3.5 h-3.5" />
-                            <span>Muted by host</span>
-                          </div>
-                        ) : (
-                          <button
-                            onPointerDown={(e) => { e.preventDefault(); startPushToTalk(); }}
-                            onPointerUp={(e) => { e.preventDefault(); stopPushToTalk(); }}
-                            onPointerCancel={(e) => { e.preventDefault(); stopPushToTalk(); }}
-                            onContextMenu={(e) => e.preventDefault()}
-                            className={`h-9 px-3 rounded-xl text-[10px] font-semibold tracking-wide transition-all select-none cursor-pointer inline-flex items-center gap-1.5 border ${
-                              isLocalTalking
-                                ? 'bg-rose-500 text-white border-rose-400/50 shadow-lg shadow-rose-500/25'
-                                : 'bg-white/5 hover:bg-white/10 text-white/85 border-white/10'
-                            }`}
-                            title="Hold to Speak (or hold Spacebar)"
+                        <div className="flex items-center gap-2 shrink-0 ml-auto">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={toggleChatVisibility}
+                            className="text-white/75 hover:text-white hover:bg-white/10 rounded-xl h-9 w-9 hidden md:inline-flex border border-white/10 bg-white/5 shrink-0"
+                            title={showChat ? "Hide Chat" : "Show Chat"}
                           >
-                            <Mic className={`w-3.5 h-3.5 ${isLocalTalking ? 'animate-pulse text-white' : 'text-primary'}`} />
-                            <span>{isLocalTalking ? 'Speaking...' : 'Hold to talk'}</span>
-                          </button>
-                        )}
+                             <MessageSquare className="w-4 h-4" />
+                          </Button>
+
+                          {Math.max(viewers, 1) <= 1 && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                setControlsLocked((v) => {
+                                  const next = !v;
+                                  if (next) {
+                                    setAreControlsVisible(true);
+                                    if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+                                    controlsTimeoutRef.current = setTimeout(() => setAreControlsVisible(false), 2000);
+                                  } else {
+                                    setAreControlsVisible(true);
+                                  }
+                                  return next;
+                                });
+                              }}
+                              className={`rounded-xl h-9 w-9 shrink-0 border ${controlsLocked ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 border-amber-500/30' : 'text-white/75 hover:text-white hover:bg-white/10 border-white/10 bg-white/5'}`}
+                              title={controlsLocked ? "Unlock Controls" : "Lock Controls"}
+                            >
+                               {controlsLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+                            </Button>
+                          )}
+
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={handleToggleFullscreen}
+                            className={`text-white/85 hover:text-white hover:bg-white/10 rounded-xl h-9 w-9 shrink-0 border border-white/10 bg-white/5 ${isCinemaFullscreenActive ? 'bg-white/10' : ''}`}
+                            title={isCinemaFullscreenActive ? "Exit Fullscreen" : "Fullscreen"}
+                          >
+                             {isCinemaFullscreenActive ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+                          </Button>
+                        </div>
                       </div>
                     )}
                  </div>
