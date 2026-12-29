@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { Wrench, RefreshCw } from 'lucide-react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
 import { useAuth } from './contexts/AuthContext';
 import Layout from '@/sections/Layout';
 import Home from '@/sections/Home';
@@ -54,6 +57,19 @@ import type { ViewType } from '@/types';
 export const AppContent: React.FC = () => {
   const { isAuthenticated, isLoading, isAdmin, user, openAuthModal } = useAuth();
   const [capturedReferral, setCapturedReferral] = useState<string | null>(null);
+  const [maintenance, setMaintenance] = useState<{ enabled: boolean; message?: string }>({ enabled: false });
+
+  useEffect(() => {
+    const ref = doc(db, 'system_settings', 'maintenance');
+    const unsub = onSnapshot(ref, (snap) => {
+      const data = snap.data() as any;
+      setMaintenance({ enabled: !!data?.enabled, message: data?.message || '' });
+    }, () => {
+      // Fail open: if settings can't be read, do not block the app.
+      setMaintenance({ enabled: false });
+    });
+    return () => unsub();
+  }, []);
   
   const [activeView, setActiveView] = useState<ViewType>(() => {
     if (typeof window !== 'undefined') {
@@ -515,6 +531,40 @@ export const AppContent: React.FC = () => {
               />
             </div>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (maintenance.enabled && !isAdmin) {
+    return (
+      <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center p-6 relative overflow-hidden">
+        <div className="absolute inset-0 bg-gradient-to-br from-purple-900/20 via-black to-cyan-900/10" />
+        <div className="absolute top-1/4 left-1/4 w-72 h-72 bg-purple-500/10 rounded-full blur-3xl" />
+        <div className="absolute bottom-1/4 right-1/4 w-72 h-72 bg-cyan-500/10 rounded-full blur-3xl" />
+        <div className="relative z-10 max-w-lg w-full text-center">
+          <div className="mx-auto w-20 h-20 rounded-3xl bg-gradient-to-br from-purple-500/20 to-cyan-500/20 border border-white/10 flex items-center justify-center mb-6 shadow-2xl">
+            <Wrench className="w-10 h-10 text-purple-300" />
+          </div>
+          <p className="text-xs font-black uppercase tracking-[0.35em] text-purple-300/80 mb-3">StreamAura</p>
+          <h1 className="text-3xl md:text-4xl font-black text-white mb-4">We’ll be right back</h1>
+          <p className="text-gray-300 leading-relaxed mb-6">
+            {maintenance.message?.trim() || "We're doing a quick maintenance to improve your experience. Please check back in a little while."}
+          </p>
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/5 border border-white/10 text-sm text-gray-300 mb-8">
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+            Maintenance in progress
+          </div>
+          <div className="flex items-center justify-center">
+            <button
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 text-white font-semibold transition-colors"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Check again
+            </button>
+          </div>
+          <p className="mt-8 text-xs text-gray-500">Thank you for your patience.</p>
         </div>
       </div>
     );

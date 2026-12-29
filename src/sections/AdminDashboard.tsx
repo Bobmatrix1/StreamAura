@@ -175,6 +175,9 @@ const AdminDashboard: React.FC = () => {
   const [isPublishingUpdate, setIsPublishingUpdate] = useState(false);
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
   const [liveUpdateData, setLiveUpdateData] = useState<AppUpdateData | null>(null);
+  const [maintenanceEnabled, setMaintenanceEnabled] = useState(false);
+  const [maintenanceMessage, setMaintenanceMessage] = useState('');
+  const [isSavingMaintenance, setIsSavingMaintenance] = useState(false);
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [isUsersCollapsed, setIsUsersCollapsed] = useState(true);
@@ -473,6 +476,41 @@ const AdminDashboard: React.FC = () => {
         }
       }
     });
+  };
+
+  // Maintenance mode sync
+  useEffect(() => {
+    try {
+      const unsub = onSnapshot(doc(db, 'system_settings', 'maintenance'), (snap) => {
+        const data = snap.data() as any;
+        setMaintenanceEnabled(!!data?.enabled);
+        setMaintenanceMessage(data?.message || '');
+      }, (err) => {
+        console.warn('Maintenance settings sync error:', err);
+      });
+      return () => unsub();
+    } catch (e) {
+      console.warn('Maintenance settings setup error:', e);
+    }
+  }, []);
+
+  const handleSaveMaintenance = async (enabled: boolean) => {
+    setIsSavingMaintenance(true);
+    try {
+      await setDoc(doc(db, 'system_settings', 'maintenance'), {
+        enabled,
+        message: maintenanceMessage.trim(),
+        updatedAt: Date.now(),
+        updatedBy: currentUser?.email || 'admin'
+      }, { merge: true });
+      setMaintenanceEnabled(enabled);
+      showSuccess(enabled ? 'Maintenance mode is ON. Users will see the maintenance screen.' : 'Maintenance mode is OFF. Users can access the app again.');
+    } catch (err: any) {
+      console.error('Failed to save maintenance mode:', err);
+      showError(err.message || 'Failed to update maintenance mode');
+    } finally {
+      setIsSavingMaintenance(false);
+    }
   };
 
   // App Update Firestore Sync
@@ -3902,6 +3940,54 @@ const AdminDashboard: React.FC = () => {
                         </div>
                       )}
                     </div>
+                  </div>
+
+                  {/* Maintenance Mode */}
+                  <div className="p-6 rounded-3xl glass-card border-white/10 space-y-4">
+                    <div className="flex items-center justify-between gap-4">
+                      <div>
+                        <h3 className="text-sm font-black text-white uppercase tracking-wider">Maintenance Mode</h3>
+                        <p className="text-[11px] text-muted-foreground mt-1">
+                          Turn this on when you are working on the system. Non-admin users will see a friendly maintenance screen.
+                        </p>
+                      </div>
+                      <div className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${maintenanceEnabled ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'}`}>
+                        {maintenanceEnabled ? 'ON' : 'OFF'}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold uppercase tracking-widest text-muted-foreground ml-1 mb-2 block">Maintenance Message (optional)</label>
+                      <textarea
+                        value={maintenanceMessage}
+                        onChange={(e) => setMaintenanceMessage(e.target.value)}
+                        placeholder="We're making a quick update to improve your experience. Please check back soon."
+                        className="w-full glass-input p-4 text-sm rounded-2xl focus:ring-2 focus:ring-purple-500/50 outline-none min-h-[90px] resize-y"
+                      />
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <button
+                        type="button"
+                        disabled={isSavingMaintenance}
+                        onClick={() => handleSaveMaintenance(!maintenanceEnabled)}
+                        className={`flex-1 py-3 px-4 rounded-2xl font-black text-sm transition-colors disabled:opacity-50 ${maintenanceEnabled ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-amber-500 hover:bg-amber-600 text-black'}`}
+                      >
+                        {isSavingMaintenance ? 'Saving...' : maintenanceEnabled ? 'Turn Maintenance OFF' : 'Turn Maintenance ON'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSavingMaintenance}
+                        onClick={() => handleSaveMaintenance(maintenanceEnabled)}
+                        className="py-3 px-4 rounded-2xl border border-white/10 bg-white/5 hover:bg-white/10 font-bold text-sm text-white transition-colors disabled:opacity-50"
+                      >
+                        Save Message
+                      </button>
+                    </div>
+
+                    <p className="text-[10px] text-muted-foreground">
+                      Admin accounts can still access the dashboard while maintenance is ON.
+                    </p>
                   </div>
 
                   {/* Push Settings & Publish Button */}

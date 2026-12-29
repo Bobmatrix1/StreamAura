@@ -284,6 +284,11 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    match /system_settings/{settingId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     // =================================================================
     // === ADS & FLYER CAMPAIGNS =======================================
     // =================================================================
