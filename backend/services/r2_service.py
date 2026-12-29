@@ -95,14 +95,17 @@ def generate_presigned_download_url(bucket_name: str, object_name: str, expirati
     Generate a presigned URL to download an S3 object securely.
     Used for signed URLs in cinema rooms (defaults to 24 hours).
     """
-    s3_client = get_s3_client()
     try:
+        s3_client = get_s3_client()
         response = s3_client.generate_presigned_url('get_object',
                                                     Params={'Bucket': bucket_name,
                                                             'Key': object_name},
                                                     ExpiresIn=expiration)
     except ClientError as e:
         print(f"R2 Presigned Download Error: {e}")
+        return None
+    except Exception as e:
+        print(f"R2 Presigned Download Unexpected Error: {type(e).__name__}: {e}")
         return None
     return response
 

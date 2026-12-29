@@ -598,20 +598,29 @@ async def get_cinema_stream_url(
     if not target_url:
         raise HTTPException(status_code=400, detail="No video URL or room ID provided")
 
-    # If it's an R2 URL or key, generate a direct signed download URL
+    # If it's an R2 URL or key, generate a direct signed download URL.
+    # If signing is unavailable/misconfigured, fall back to the original public CDN URL
+    # rather than failing the whole stream resolution with HTTP 500.
     if is_r2_url(target_url):
-        key = extract_r2_key(target_url)
+        try:
+            key = extract_r2_key(target_url)
+        except Exception as e:
+            print(f"Stream URL key extraction error: {type(e).__name__}: {e}")
+            key = None
         if key:
-            signed_url = get_presigned_stream_url(key, settings.R2_BUCKET_MOVIES)
-            if not signed_url:
-                signed_url = get_presigned_stream_url(key, settings.R2_BUCKET_ASSETS)
-            if signed_url:
-                return {
-                    "success": True, 
-                    "stream_url": signed_url, 
-                    "key": key,
-                    "original_url": target_url
-                }
+            try:
+                signed_url = get_presigned_stream_url(key, settings.R2_BUCKET_MOVIES)
+                if not signed_url:
+                    signed_url = get_presigned_stream_url(key, settings.R2_BUCKET_ASSETS)
+                if signed_url:
+                    return {
+                        "success": True, 
+                        "stream_url": signed_url, 
+                        "key": key,
+                        "original_url": target_url
+                    }
+            except Exception as e:
+                print(f"Stream URL presign failed (falling back to original URL): {type(e).__name__}: {e}")
 
     return {
         "success": True, 
