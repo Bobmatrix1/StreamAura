@@ -180,12 +180,40 @@ const Layout: React.FC<LayoutProps> = ({
   }, [activeTab]);
 
   useEffect(() => {
-    if (!user?.uid) return;
+    if (!user?.uid) {
+      setUnreadCount(0);
+      return;
+    }
     const unsubscribe = listenToNotifications(user.uid, (notifs) => {
       setUnreadCount(notifs.filter(n => !n.read).length);
     });
     return () => unsubscribe();
   }, [user?.uid]);
+
+  useEffect(() => {
+    const nav = typeof navigator !== 'undefined' ? (navigator as any) : null;
+    if (!nav) return;
+
+    const syncBadge = async () => {
+      try {
+        if (unreadCount > 0) {
+          if (typeof nav.setAppBadge === 'function') {
+            await nav.setAppBadge(unreadCount);
+          }
+        } else {
+          if (typeof nav.clearAppBadge === 'function') {
+            await nav.clearAppBadge();
+          } else if (typeof nav.setAppBadge === 'function') {
+            await nav.setAppBadge(0);
+          }
+        }
+      } catch {
+        // Badging API unsupported or blocked in this context.
+      }
+    };
+
+    void syncBadge();
+  }, [unreadCount]);
 
   // Lock scroll when mobile menu is open
   useEffect(() => {
