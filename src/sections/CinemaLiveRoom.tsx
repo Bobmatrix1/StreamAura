@@ -119,12 +119,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
     const onResize = () => setIsLandscapeViewport(window.innerWidth > window.innerHeight);
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
-    const chatPanel = (
-      {!isCinemaFullscreenActive && chatPanel}
-
-  );
-
-  return () => {
+    return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
     };
@@ -955,6 +950,11 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
 
   const displayCurrentTime = isUserScrubbing ? scrubTime : currentTime;
   const progressPercent = duration > 0 ? (displayCurrentTime / duration) * 100 : 0;
+
+  const chatPanel = (
+      {!isCinemaFullscreenActive && chatPanel}
+
+  );
 
   return (
     <div className="fixed inset-0 z-[500] bg-black flex flex-col md:flex-row overflow-hidden font-sans select-none">  
@@ -1855,7 +1855,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
             exit={{ x: '100%', opacity: 0 }}
             transition={{ type: 'spring', damping: 25, stiffness: 250 }}
             className={(isCinemaFullscreenActive || (isLandscapeViewport && window.innerWidth < 1024))
-              ? "absolute md:fixed top-0 right-0 bottom-0 w-[min(360px,42vw)] max-w-[88vw] bg-zinc-950/96 backdrop-blur-xl border-l border-white/10 flex flex-col z-[1300] min-h-0 shadow-2xl"
+              ? "fixed top-0 right-0 bottom-0 w-[min(360px,42vw)] max-w-[88vw] bg-zinc-950/96 backdrop-blur-xl border-l border-white/10 flex flex-col z-[1300] min-h-0 shadow-2xl"
               : "w-full md:w-80 lg:w-96 bg-zinc-950 border-l border-white/10 flex flex-col z-[100] h-[45%] md:h-full min-h-0 fixed md:relative bottom-0 left-0 md:bottom-auto md:left-auto shadow-2xl"}
           >
             {/* Sidebar Header */}
