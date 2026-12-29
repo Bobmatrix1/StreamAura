@@ -61,7 +61,9 @@ export const useCinemaSync = (roomId: string | null, user: any, onKicked?: () =>
 
     let retryCount = 0;
 
-    const connectWebSocket = async () => {
+    let forceTokenRefresh = false;
+
+  const connectWebSocket = async () => {
       if (isDestroyedRef.current || !roomId || !user) return;
 
       // Close previous connection if not in OPEN state
@@ -90,9 +92,11 @@ export const useCinemaSync = (roomId: string | null, user: any, onKicked?: () =>
       let token = '';
       try {
         if (auth.currentUser) {
-          token = await auth.currentUser.getIdToken();
+          token = await auth.currentUser.getIdToken(forceTokenRefresh);
+          forceTokenRefresh = false;
         } else if (user?.getIdToken) {
-          token = await user.getIdToken();
+          token = await user.getIdToken(forceTokenRefresh);
+          forceTokenRefresh = false;
         }
       } catch (e) {
         console.warn('Cinema WS token fetch error:', e);
@@ -190,6 +194,11 @@ export const useCinemaSync = (roomId: string | null, user: any, onKicked?: () =>
           }
         };
 
+        socket.onerror = () => {
+          forceTokenRefresh = true;
+          auth.currentUser?.getIdToken(true).catch(() => {});
+        };
+
         socket.onclose = (event) => {
           if (isDestroyedRef.current) return;
           
@@ -198,8 +207,9 @@ export const useCinemaSync = (roomId: string | null, user: any, onKicked?: () =>
             return;
           }
 
-          if (event.code === 4001 || event.code === 4002) {
-            // Force refresh token for next retry
+          if (event.code === 4001 || event.code === 4002 || event.code === 1006) {
+            // Handshake rejected or abnormal close: force-refresh token for next retry
+            forceTokenRefresh = true;
             auth.currentUser?.getIdToken(true).catch(() => {});
           }
 

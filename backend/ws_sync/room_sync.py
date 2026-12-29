@@ -177,6 +177,10 @@ manager = ConnectionManager()
 async def websocket_endpoint(websocket: WebSocket, room_id: str, token: str = None):
     from firebase_admin import auth
     
+    # Accept the handshake first so rejections send proper WS close codes
+    # (otherwise Starlette/Uvicorn returns an opaque HTTP 403 to the browser).
+    await websocket.accept()
+
     if not token:
         await websocket.close(code=4001, reason="Authentication token missing")
         return
