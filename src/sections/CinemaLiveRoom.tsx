@@ -119,7 +119,12 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
     const onResize = () => setIsLandscapeViewport(window.innerWidth > window.innerHeight);
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
-    return () => {
+    const chatPanel = (
+      {!isCinemaFullscreenActive && chatPanel}
+
+  );
+
+  return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
     };
@@ -1569,7 +1574,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                             variant="ghost"
                             size="icon"
                             onClick={toggleChatVisibility}
-                            className="text-white/75 hover:text-white hover:bg-white/10 rounded-xl h-9 w-9 hidden md:inline-flex border border-white/10 bg-white/5 shrink-0"
+                            className="text-white/75 hover:text-white hover:bg-white/10 rounded-xl h-9 w-9 inline-flex border border-white/10 bg-white/5 shrink-0"
                             title={showChat ? "Hide Chat" : "Show Chat"}
                           >
                              <MessageSquare className="w-4 h-4" />
@@ -1641,6 +1646,19 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                              </button>
                            )}
 
+                           {canControl && (
+                             <button
+                               onClick={() => handleSkipTime(10)}
+                               className="h-11 w-10 shrink-0 rounded-xl text-white/75 hover:text-white hover:bg-white/10 transition-colors inline-flex flex-col items-center justify-center border border-white/10 bg-white/5"
+                               title="Forward 10 seconds"
+                             >
+                                <RotateCw className="w-4 h-4" />
+                                <span className="text-[9px] leading-none mt-0.5 font-semibold">10</span>
+                             </button>
+                           )}
+                         </div>
+
+                         <div className="flex items-center justify-end min-w-[44px]">
                            <button
                              onClick={() => {
                                requestSync();
@@ -1663,20 +1681,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                            >
                              {isOutOfSync ? 'Not in sync' : 'In sync'}
                            </button>
-
-                           {canControl && (
-                             <button
-                               onClick={() => handleSkipTime(10)}
-                               className="h-11 w-10 shrink-0 rounded-xl text-white/75 hover:text-white hover:bg-white/10 transition-colors inline-flex flex-col items-center justify-center border border-white/10 bg-white/5"
-                               title="Forward 10 seconds"
-                             >
-                                <RotateCw className="w-4 h-4" />
-                                <span className="text-[9px] leading-none mt-0.5 font-semibold">10</span>
-                             </button>
-                           )}
                          </div>
-
-                         <div className="min-w-[44px]" />
                       </div>
                     )}
 
@@ -1713,7 +1718,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                             variant="ghost"
                             size="icon"
                             onClick={toggleChatVisibility}
-                            className="text-white/75 hover:text-white hover:bg-white/10 rounded-xl h-9 w-9 hidden md:inline-flex border border-white/10 bg-white/5 shrink-0"
+                            className="text-white/75 hover:text-white hover:bg-white/10 rounded-xl h-9 w-9 inline-flex border border-white/10 bg-white/5 shrink-0"
                             title={showChat ? "Hide Chat" : "Show Chat"}
                           >
                              <MessageSquare className="w-4 h-4" />
@@ -1758,6 +1763,8 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                  </div>
               </div>
            </div>
+
+               {isCinemaFullscreenActive && chatPanel}
 
            {/* Floating Emoji Reactions */}
            <div className="absolute inset-0 pointer-events-none z-[45] overflow-hidden">
@@ -1847,7 +1854,9 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: '100%', opacity: 0 }}
             transition={{ type: 'spring', damping: 25, stiffness: 250 }}
-            className="w-full md:w-80 lg:w-96 bg-zinc-950 border-l border-white/10 flex flex-col z-[100] h-[45%] md:h-full min-h-0 fixed md:relative bottom-0 left-0 md:bottom-auto md:left-auto shadow-2xl"
+            className={(isCinemaFullscreenActive || (isLandscapeViewport && window.innerWidth < 1024))
+              ? "absolute md:fixed top-0 right-0 bottom-0 w-[min(360px,42vw)] max-w-[88vw] bg-zinc-950/96 backdrop-blur-xl border-l border-white/10 flex flex-col z-[1300] min-h-0 shadow-2xl"
+              : "w-full md:w-80 lg:w-96 bg-zinc-950 border-l border-white/10 flex flex-col z-[100] h-[45%] md:h-full min-h-0 fixed md:relative bottom-0 left-0 md:bottom-auto md:left-auto shadow-2xl"}
           >
             {/* Sidebar Header */}
             <div className="p-4 border-b border-white/5 flex items-center justify-between">
