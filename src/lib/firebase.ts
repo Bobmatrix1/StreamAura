@@ -967,14 +967,11 @@ export const adminCreditUserWallet = async (
 export const getAllUsers = async (): Promise<User[]> => {
   try {
     const usersRef = collection(db, 'users');
-    const q = query(usersRef, orderBy('createdAt', 'desc'), limit(500));
+    const q = query(usersRef, orderBy('createdAt', 'desc'), limit(100));
     const snapshot = await getDocs(q);
     return snapshot.docs.map(userDoc => {
       const data = userDoc.data() as any;
       const coins = Number(data.auraCoins ?? data.auraCoin ?? data.bonusBalance ?? 1000);
-      if (data.auraCoins === undefined || data.auraCoin !== undefined) {
-        setDoc(userDoc.ref, { auraCoins: coins, auraCoin: deleteField() }, { merge: true }).catch(() => {});
-      }
       delete data.auraCoin;
       return {
         ...data,
@@ -1312,8 +1309,15 @@ export const getClientDeviceName = (): string => {
   return 'Desktop';
 };
 
-export const updateUserPresence = async (uid: string, device?: string, page?: string): Promise<void> => {
+// Firestore cost control: at most one presence write per user per 10 minutes.
+// Previously a 45s heartbeat burned 192,000 writes/day for just 100 online users.
+const _lastPresenceWrite: Record<string, number> = {};
+
+export const updateUserPresence = async (uid: string, device?: string, page?: string, force = false): Promise<void> => {
   if (!uid) return;
+  const now = Date.now();
+  if (!force && now - (_lastPresenceWrite[uid] || 0) < 10 * 60 * 1000) return;
+  _lastPresenceWrite[uid] = now;
   const dev = device && device !== 'Unknown' ? device : getClientDeviceName();
   try {
     const userDocRef = doc(db, 'users', uid);
@@ -1321,8 +1325,7 @@ export const updateUserPresence = async (uid: string, device?: string, page?: st
       lastActive: serverTimestamp(),
       lastSeen: serverTimestamp(),
       lastDevice: dev,
-      isOnline: true,
-      totalTimeMinutes: increment(1)
+      isOnline: true
     };
     if (page) {
       updateData.currentPage = page;

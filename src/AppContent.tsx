@@ -248,8 +248,6 @@ export const AppContent: React.FC = () => {
 
   // 2. Real-time Presence, Badges, and Notifications
   useEffect(() => {
-    let interval: ReturnType<typeof setInterval>;
-    
     if (isAuthenticated && user?.uid) {
       // Sync unread count for browser/mobile icon badge
       const unsubscribeBadge = listenToNotifications(user.uid, (notifs) => {
@@ -260,26 +258,20 @@ export const AppContent: React.FC = () => {
         }
       });
 
-      // Presence Sync with strict 35s write throttle to protect Firebase quotas
-      let lastPresenceWriteMs = 0;
+      // Firestore cost control: no periodic heartbeat. Presence writes are throttled
+      // to at most once per 10 minutes in updateUserPresence().
       const syncPresence = async (tab?: string, force = false) => {
-        const now = Date.now();
-        if (!force && now - lastPresenceWriteMs < 35000) return;
-        lastPresenceWriteMs = now;
         try {
           const clientDev = getClientDeviceName();
-          updateUserPresence(user.uid, clientDev, tab || activeView);
+          updateUserPresence(user.uid, clientDev, tab || activeView, force);
         } catch (e) {
-          updateUserPresence(user.uid, undefined, tab || activeView);
+          updateUserPresence(user.uid, undefined, tab || activeView, force);
         }
       };
 
-      // Initial ping
+      // Initial ping on session/tab change
       syncPresence(undefined, true);
-      // Regular 45-second heartbeat
-      interval = setInterval(() => syncPresence(), 45 * 1000);
 
-      // Trigger presence on visibility change or window focus (respects 35s throttle)
       const handleVisibilityChange = () => {
         if (document.visibilityState === 'visible') {
           syncPresence();
@@ -300,7 +292,6 @@ export const AppContent: React.FC = () => {
       requestNotificationPermission(user.uid).catch(console.error);
 
       return () => {
-        if (interval) clearInterval(interval);
         unsubscribeBadge();
         document.removeEventListener('visibilitychange', handleVisibilityChange);
         window.removeEventListener('focus', handleFocus);
@@ -539,7 +530,8 @@ export const AppContent: React.FC = () => {
       >
         <GlobalAdLayer currentView={activeView} onNavigate={handleTabChange} />
         {(() => {
-          const keepAlive = new Set<ViewType>(['home', 'movie', 'music', 'video', 'games', 'wallet', 'profile', 'bulk', 'referral', 'history', 'notifications', 'about', 'privacy', 'terms', 'cookies', 'contact']);
+          // Firestore cost control: render only the active view so inactive tabs
+          // do not keep onSnapshot listeners open for the whole session.
           const views: { id: ViewType; node: React.ReactNode; keep?: boolean }[] = [
             { id: 'home', node: <Home onNavigate={handleTabChange} />, keep: true },
             { id: 'video', node: <VideoDownloader />, keep: true },
@@ -565,8 +557,7 @@ export const AppContent: React.FC = () => {
           ];
           return views.map((v) => {
             const isActive = activeView === v.id;
-            const canKeepAlive = !!v.keep && keepAlive.has(v.id);
-            if (!isActive && !(canKeepAlive && visitedTabsRef.current.has(v.id))) return null;
+            if (!isActive) return null;
             return (
               <div
                 key={v.id}

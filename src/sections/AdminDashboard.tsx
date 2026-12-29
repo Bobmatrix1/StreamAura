@@ -64,7 +64,7 @@ import {
   type UserFinancials,
   type UserActivitySummary
 } from '../lib/firebase';
-import { collection, getDocs, query, orderBy, onSnapshot, doc, setDoc } from 'firebase/firestore';
+import { collection, getDocs, query, orderBy, onSnapshot, doc, setDoc, limit } from 'firebase/firestore';
 import { API_BASE_URL } from '../api/mediaApi';
 import type { User, GlobalHistoryItem, AppUpdateData, AppUpdateHighlight } from '../types';
 import { AppUpdateModal } from '../components/AppUpdateModal';
@@ -357,10 +357,10 @@ const AdminDashboard: React.FC = () => {
       const data = await getAllUsers();
       
       // Fetch wallet balances for all users in parallel
-      const walletsRef = collection(db, 'room_wallets');
-      const walletSnap = await getDocs(walletsRef);
+      const walletsRef = query(collection(db, 'room_wallets'), limit(100));
+      const walletSnap = await getDocs(walletsRef).catch(() => null);
       const walletMap: Record<string, number> = {};
-      walletSnap.docs.forEach(doc => {
+      walletSnap?.docs.forEach(doc => {
         walletMap[doc.id] = doc.data().balance || 0;
       });
 
@@ -758,41 +758,11 @@ const AdminDashboard: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    let unsubUsers: (() => void) | null = null;
-
+    // Firestore cost control: load users on tab open / manual refresh only.
+    // A collection-wide onSnapshot on 'users' re-read all users + wallets on every
+    // presence write and exhausted the free daily read quota.
     if (activeTab === 'users' || activeTab === 'insights') {
-      const usersRef = collection(db, 'users');
-      const q = query(usersRef, orderBy('createdAt', 'desc'));
-      unsubUsers = onSnapshot(q, async (snap) => {
-        try {
-          const walletsRef = collection(db, 'room_wallets');
-          const walletSnap = await getDocs(walletsRef).catch(() => null);
-          const walletMap: Record<string, number> = {};
-          if (walletSnap) {
-            walletSnap.docs.forEach(d => {
-              walletMap[d.id] = d.data().balance || 0;
-            });
-          }
-
-          const augmented = snap.docs.map(docSnap => {
-            const data = docSnap.data() as any;
-            const coins = Number(data.auraCoins ?? data.auraCoin ?? data.bonusBalance ?? 1000);
-            return {
-              ...data,
-              uid: docSnap.id,
-              auraCoins: coins,
-              walletBalance: walletMap[docSnap.id] || data.walletBalance || 0
-            };
-          });
-          setUsers(augmented as any);
-          setIsLoading(false);
-        } catch (e) {
-          loadUsers();
-        }
-      }, (err) => {
-        console.warn('Realtime users stream error, falling back:', err);
-        loadUsers();
-      });
+      loadUsers();
     } else if (activeTab === 'history') {
       loadHistory();
     } else if (activeTab === 'financials') {
@@ -805,10 +775,6 @@ const AdminDashboard: React.FC = () => {
     } else {
       setIsLoading(false);
     }
-
-    return () => {
-      if (unsubUsers) unsubUsers();
-    };
   }, [activeTab]);
 
   const getUserLastActiveTimestamp = (u: any): number => {
