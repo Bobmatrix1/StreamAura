@@ -36,19 +36,9 @@ import { AuraCoinIcon } from '../components/AuraCoinIcon';
 /**
  * Referral Section with Integrated Withdrawal
  */
-const Referral: React.FC = () => {
-  const { user, isAuthenticated } = useAuth();
+const ReferralContent: React.FC = () => {
+  const { user } = useAuth();
   const { showSuccess, showError } = useToast();
-  
-  if (!isAuthenticated) {
-    return (
-      <LoginRequired 
-        title="Refer & Earn"
-        description="Share StreamAura with your friends and earn rewards that can be used for movie tickets and premium features."
-        icon={Share2}
-      />
-    );
-  }
 
   const [referralLink, setReferralLink] = useState('');
   const [referrals, setReferrals] = useState<any[]>([]);
@@ -834,6 +824,20 @@ const Referral: React.FC = () => {
       </div>
     </div>
   );
+};
+
+const Referral: React.FC = () => {
+  const { isAuthenticated } = useAuth();
+  if (!isAuthenticated) {
+    return (
+      <LoginRequired
+        title="Refer & Earn"
+        description="Share StreamAura with your friends and earn rewards that can be used for movie tickets and premium features."
+        icon={Share2}
+      />
+    );
+  }
+  return <ReferralContent />;
 };
 
 export default Referral;

@@ -764,7 +764,7 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
     return () => { active = false; clearInterval(timer); };
   }, []);
 
-  const handleShareRoom = (room: any) => {
+  const handleShareRoom = async (room: any) => {
     const origin = typeof window !== 'undefined' && window.location.origin.includes('streamaura')
       ? window.location.origin.replace('api.streamaura.site', 'streamaura.site')
       : 'https://streamaura.site';
@@ -777,7 +777,18 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
         url: shareUrl
       }).catch(console.error);
     } else {
-      navigator.clipboard.writeText(shareUrl);
+      try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = shareUrl;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch {}
+      document.body.removeChild(ta);
+    }
       showSuccess('Room link copied for sharing!');
     }
   };

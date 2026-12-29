@@ -43,19 +43,9 @@ interface ProfileProps {
   onNavigate?: (tab: ViewType) => void;
 }
 
-const Profile: React.FC<ProfileProps> = ({ onNavigate }) => {
-  const { user, isAuthenticated, logout, resetPassword } = useAuth();
+const ProfileContent: React.FC<ProfileProps> = ({ onNavigate }) => {
+  const { user, logout, resetPassword } = useAuth();
   const { showSuccess, showError } = useToast();
-
-  if (!isAuthenticated) {
-    return (
-      <LoginRequired
-        title="My Profile"
-        description="Sign in to customize your profile, manage bank details, and secure your account."
-        icon={User}
-      />
-    );
-  }
 
   const [activeTab, setActiveTab] = useState<'info' | 'bank' | 'security'>('info');
   
@@ -1176,6 +1166,20 @@ const Profile: React.FC<ProfileProps> = ({ onNavigate }) => {
       )}
     </div>
   );
+};
+
+const Profile: React.FC<ProfileProps> = (props) => {
+  const { isAuthenticated } = useAuth();
+  if (!isAuthenticated) {
+    return (
+      <LoginRequired
+        title="My Profile"
+        description="Sign in to customize your profile, manage bank details, and secure your account."
+        icon={User}
+      />
+    );
+  }
+  return <ProfileContent {...props} />;
 };
 
 export default Profile;

@@ -59,19 +59,11 @@ interface TicketItem {
   host: string;
 }
 
-const Wallet: React.FC = () => {
-  const { user, isAuthenticated } = useAuth();
+const WalletContent: React.FC = () => {
+  const { user } = useAuth();
   const { showSuccess, showError, showInfo } = useToast();
   
-  if (!isAuthenticated) {
-    return (
-      <LoginRequired 
-        title="Secure Wallet"
-        description="Sign in to manage your funds, purchase movie tickets, and track your transactions securely."
-        icon={WalletIcon}
-      />
-    );
-  }
+
 
   const [activeTab, setActiveTab] = useState<'overview' | 'history' | 'host' | 'withdraw'>('overview');
   const [showFullId, setShowFullId] = useState(false);
@@ -1170,6 +1162,20 @@ const Wallet: React.FC = () => {
       </div>
     </div>
   );
+};
+
+const Wallet: React.FC = () => {
+  const { isAuthenticated } = useAuth();
+  if (!isAuthenticated) {
+    return (
+      <LoginRequired
+        title="Secure Wallet"
+        description="Sign in to manage your funds, purchase movie tickets, and track your transactions securely."
+        icon={WalletIcon}
+      />
+    );
+  }
+  return <WalletContent />;
 };
 
 export default Wallet;

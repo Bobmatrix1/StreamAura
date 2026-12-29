@@ -229,18 +229,10 @@ const NotificationCarousel: React.FC<{
   );
 };
 
-const Notifications: React.FC = () => {
-  const { user, isAuthenticated } = useAuth();
+const NotificationsContent: React.FC = () => {
+  const { user } = useAuth();
   
-  if (!isAuthenticated) {
-    return (
-      <LoginRequired 
-        title="Stay Informed"
-        description="Sign in to view your personal notifications, system updates, and download alerts."
-        icon={Bell}
-      />
-    );
-  }
+
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [ads, setAds] = useState<AdCampaign[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -1006,6 +998,20 @@ const Notifications: React.FC = () => {
       </div>
     </div>
   );
+};
+
+const Notifications: React.FC = () => {
+  const { isAuthenticated } = useAuth();
+  if (!isAuthenticated) {
+    return (
+      <LoginRequired
+        title="Stay Informed"
+        description="Sign in to view your personal notifications, system updates, and download alerts."
+        icon={Bell}
+      />
+    );
+  }
+  return <NotificationsContent />;
 };
 
 export default Notifications;
