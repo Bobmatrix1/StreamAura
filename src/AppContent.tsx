@@ -325,6 +325,10 @@ export const AppContent: React.FC = () => {
 
     // 3. Update persistent Navigation Stack
     if (!isBack) {
+      try {
+        window.history.pushState({ auraNav: true, view: tab }, '', window.location.pathname);
+      } catch {}
+
       setNavStack(prev => {
         if (tab === 'home') {
           const reset: ViewType[] = ['home'];
@@ -381,11 +385,43 @@ export const AppContent: React.FC = () => {
   // Synchronize browser history / mobile back button with our navigation stack
   useEffect(() => {
     const handlePopState = () => {
+      const raw = sessionStorage.getItem('aura_nav_stack');
+      let stack: ViewType[] = ['home'];
+      try {
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (Array.isArray(parsed) && parsed.length > 0) stack = parsed as ViewType[];
+      } catch {}
+
+      const current = (sessionStorage.getItem('aura_active_view') as ViewType | null) || 'home';
+
+      // If already at app root, keep the app open and do not exit.
+      if (stack.length <= 1 || current === 'home') {
+        if (current !== 'home') {
+          handleTabChange('home', true);
+        }
+        try {
+          window.history.pushState({ auraNav: true, view: 'home', root: true }, '', window.location.pathname);
+        } catch {}
+        return;
+      }
+
       handleBack();
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [activeView, navStack]);
+
+  // Ensure a base history entry exists so mobile back gesture doesn't immediately exit the app.
+  useEffect(() => {
+    try {
+      const state = window.history.state;
+      if (!state?.auraNav) {
+        window.history.replaceState({ auraNav: true, view: activeView, root: true }, '', window.location.pathname);
+        window.history.pushState({ auraNav: true, view: activeView }, '', window.location.pathname);
+      }
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Global Interaction Tracking (Accurate Clicks and Touch Taps)
   useEffect(() => {
