@@ -1849,14 +1849,33 @@ class MovieLibraryItemRequest(BaseModel):
     rating: Optional[str] = ""
     content_type: Optional[str] = "movie"
 
+_MOVIE_LIB_CACHE: dict = {}
+_MOVIE_LIB_CACHE_TTL = 60  # seconds
+
+
+def _clear_movie_library_cache():
+    _MOVIE_LIB_CACHE.clear()
+
+
 @router.get("/movie-library")
-async def list_movie_library():
-    """Public list of manager-uploaded movies for the movie page."""
+async def list_movie_library(limit: int = Query(24, ge=1, le=100), cursor: Optional[str] = None):
+    """Public paginated list of manager-uploaded movies with a short-lived cache."""
+    cache_key = (limit, cursor or "")
+    cached = _MOVIE_LIB_CACHE.get(cache_key)
+    if cached and (time.time() - cached[0]) < _MOVIE_LIB_CACHE_TTL:
+        return cached[1]
     try:
         db = get_db()
-        docs = db.collection("movie_library").order_by("created_at", direction=firestore.Query.DESCENDING).limit(200).stream()
+        q = db.collection("movie_library").order_by("created_at", direction=firestore.Query.DESCENDING)
+        if cursor:
+            cursor_doc = db.collection("movie_library").document(cursor).get()
+            if cursor_doc.exists:
+                q = q.start_after(cursor_doc)
+        docs = list(q.limit(limit + 1).stream())
+        has_more = len(docs) > limit
+        page_docs = docs[:limit]
         items = []
-        for doc in docs:
+        for doc in page_docs:
             d = doc.to_dict() or {}
             items.append({
                 "id": doc.id,
@@ -1874,9 +1893,13 @@ async def list_movie_library():
                 "source": "aura_library",
                 "created_at": d.get("created_at"),
             })
-        return {"success": True, "items": items}
+        result = {"success": True, "items": items}
+        if has_more and items:
+            result["next_cursor"] = items[-1]["id"]
+        _MOVIE_LIB_CACHE[cache_key] = (time.time(), result)
+        return result
     except Exception as e:
-        print(f"Movie library list error: {e}")
+        print(f"Movie library list error: {type(e).__name__}: {e}")
         return {"success": True, "items": []}
 
 @router.post("/movie-library")
@@ -1885,6 +1908,7 @@ async def add_movie_library_item(payload: MovieLibraryItemRequest, user: dict = 
         raise HTTPException(status_code=403, detail="Movie manager access required")
     if not payload.title.strip() or not payload.video_url.strip():
         raise HTTPException(status_code=400, detail="Title and video_url are required")
+    _clear_movie_library_cache()
     db = get_db()
     doc = {
         "title": payload.title.strip(),
@@ -1907,6 +1931,7 @@ async def add_movie_library_item(payload: MovieLibraryItemRequest, user: dict = 
 async def delete_movie_library_item(item_id: str, user: dict = Depends(get_current_user)):
     if not check_is_movie_manager(user):
         raise HTTPException(status_code=403, detail="Movie manager access required")
+    _clear_movie_library_cache()
     db = get_db()
     ref = db.collection("movie_library").document(item_id)
     doc = ref.get()

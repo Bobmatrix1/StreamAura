@@ -70,7 +70,8 @@ import {
   setDoc,
   doc, 
   deleteDoc,
-  onSnapshot
+  onSnapshot,
+  limit
 } from 'firebase/firestore';
 import { API_BASE_URL } from '../api/mediaApi';
 import { fetchBanks, resolveBankAccount } from '../api/paymentApi';
@@ -591,7 +592,7 @@ export const VendorDashboard: React.FC = () => {
   // Load vendors list if admin
   useEffect(() => {
     if (!isUserAdmin) return;
-    const unsubVendors = onSnapshot(collection(db, 'vendors'), (snap) => {
+    const unsubVendors = onSnapshot(query(collection(db, 'vendors'), limit(50)), (snap) => {
       const vList = snap.docs.map(d => ({ ...d.data(), id: d.id } as Vendor));
       setAdminVendors(vList);
     });
@@ -657,8 +658,8 @@ export const VendorDashboard: React.FC = () => {
 
     // 2. Load vendor products (Admins subscribe to all products once; vendor owners see their own)
     const qProd = isUserAdmin
-      ? collection(db, 'products')
-      : query(collection(db, 'products'), where('vendorId', '==', user.uid));
+      ? query(collection(db, 'products'), limit(50))
+      : query(collection(db, 'products'), where('vendorId', '==', user.uid), limit(50));
 
     const unsubProducts = onSnapshot(qProd, (snap) => {
       const prods = snap.docs.map(doc => {
@@ -692,11 +693,11 @@ export const VendorDashboard: React.FC = () => {
     let qSales;
 
     if (isUserAdmin && selectedVendorFilter === 'all') {
-      qPay = query(collection(db, 'withdrawals'), where('type', '==', 'vendor'));
-      qSales = query(collection(db, 'transactions'), where('type', '==', 'vendor_earning'));
+      qPay = query(collection(db, 'withdrawals'), where('type', '==', 'vendor'), limit(30));
+      qSales = query(collection(db, 'transactions'), where('type', '==', 'vendor_earning'), limit(30));
     } else if (targetVendorId) {
-      qPay = query(collection(db, 'withdrawals'), where('user_uid', '==', targetVendorId), where('type', '==', 'vendor'));
-      qSales = query(collection(db, 'transactions'), where('user_uid', '==', targetVendorId), where('type', '==', 'vendor_earning'));
+      qPay = query(collection(db, 'withdrawals'), where('user_uid', '==', targetVendorId), where('type', '==', 'vendor'), limit(30));
+      qSales = query(collection(db, 'transactions'), where('user_uid', '==', targetVendorId), where('type', '==', 'vendor_earning'), limit(30));
     }
 
     let localPayouts: any[] = [];
@@ -784,8 +785,8 @@ export const VendorDashboard: React.FC = () => {
 
     // 5. Load vendor orders in real-time
     const qOrders = isUserAdmin
-      ? collection(db, 'orders')
-      : query(collection(db, 'orders'), where('vendorId', '==', user.uid));
+      ? query(collection(db, 'orders'), limit(50))
+      : query(collection(db, 'orders'), where('vendorId', '==', user.uid), limit(50));
 
     const unsubOrders = onSnapshot(qOrders, (snap) => {
       const ords = snap.docs.map(doc => {

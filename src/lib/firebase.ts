@@ -282,67 +282,93 @@ export const broadcastAdNotification = async (ad: {
   });
 };
 
+// Shared subscription cache: Layout (app icon badge) and Notifications page both
+// call listenToNotifications, so they share one onSnapshot per user.
+const _notificationSubs: Record<string, {
+  unsub: () => void;
+  callbacks: Set<(notifs: AppNotification[]) => void>;
+  errorCallbacks: Set<(error: any) => void>;
+}> = {};
+
 export const listenToNotifications = (userId: string, callback: (notifs: AppNotification[]) => void, onError?: (error: any) => void) => {
   if (!userId) return () => {};
 
-  const colRef = collection(db, 'users', userId, 'notifications');
-  const q = query(colRef, limit(50));
+  let entry = _notificationSubs[userId];
+  if (!entry) {
+    const colRef = collection(db, 'users', userId, 'notifications');
+    const q = query(colRef, limit(50));
+    const callbacks = new Set<(notifs: AppNotification[]) => void>();
+    const errorCallbacks = new Set<(error: any) => void>();
 
-  return onSnapshot(q, {
-    next: (snapshot) => {
-      const now = Date.now();
-      const rawNotifs = snapshot.docs.map(doc => {
-        const data = doc.data();
-        let ts = Date.now();
-        if (data.timestamp?.toMillis) ts = data.timestamp.toMillis();
-        else if (data.timestamp?.seconds) ts = data.timestamp.seconds * 1000;
-        else if (data.timestamp instanceof Date) ts = data.timestamp.getTime();
-        else if (typeof data.timestamp === 'number') ts = data.timestamp;
-        return { id: doc.id, ...data, timestamp: ts };
-      }) as AppNotification[];
-      
-      // Filter out and auto-clean expired ad notifications
-      const expiredNotifIds: string[] = [];
-      const validNotifs: AppNotification[] = [];
+    const unsub = onSnapshot(q, {
+      next: (snapshot) => {
+        const now = Date.now();
+        const rawNotifs = snapshot.docs.map(doc => {
+          const data = doc.data();
+          let ts = Date.now();
+          if (data.timestamp?.toMillis) ts = data.timestamp.toMillis();
+          else if (data.timestamp?.seconds) ts = data.timestamp.seconds * 1000;
+          else if (data.timestamp instanceof Date) ts = data.timestamp.getTime();
+          else if (typeof data.timestamp === 'number') ts = data.timestamp;
+          return { id: doc.id, ...data, timestamp: ts };
+        }) as AppNotification[];
+        
+        // Filter out and auto-clean expired ad notifications
+        const expiredNotifIds: string[] = [];
+        const validNotifs: AppNotification[] = [];
 
-      for (const n of rawNotifs) {
-        if ((n.adId || n.type === 'ad' || n.type === 'promo') && n.endDate && n.endDate <= now) {
-          expiredNotifIds.push(n.id);
-        } else {
-          validNotifs.push(n);
+        for (const n of rawNotifs) {
+          if ((n.adId || n.type === 'ad' || n.type === 'promo') && n.endDate && n.endDate <= now) {
+            expiredNotifIds.push(n.id);
+          } else {
+            validNotifs.push(n);
+          }
         }
-      }
 
-      // Auto-prune expired ad notifications from Firestore for this user in background
-      if (expiredNotifIds.length > 0) {
-        const batch = writeBatch(db);
-        expiredNotifIds.forEach(nId => {
-          batch.delete(doc(db, 'users', userId, 'notifications', nId));
-        });
-        batch.commit().catch(e => console.warn('Auto-cleanup expired ad notifications error:', e));
-      }
-
-      validNotifs.sort((a, b) => b.timestamp - a.timestamp);
-
-      // Deduplicate notifications by (orderId + type) or (id)
-      const seen = new Set<string>();
-      const notifs: AppNotification[] = [];
-      for (const n of validNotifs) {
-        const key = n.orderId && n.type ? `${n.orderId}_${n.type}` : n.id;
-        if (!seen.has(key)) {
-          seen.add(key);
-          notifs.push(n);
+        if (expiredNotifIds.length > 0) {
+          const batch = writeBatch(db);
+          expiredNotifIds.forEach(nId => {
+            batch.delete(doc(db, 'users', userId, 'notifications', nId));
+          });
+          batch.commit().catch(e => console.warn('Auto-cleanup expired ad notifications error:', e));
         }
-      }
 
-      callback(notifs);
-      updateAppBadge(notifs.filter(n => !n.read).length);
-    },
-    error: (error) => {
-      console.error('[NotificationSystem] Listener error:', error);
-      if (onError) onError(error);
+        validNotifs.sort((a, b) => b.timestamp - a.timestamp);
+
+        const seen = new Set<string>();
+        const notifs: AppNotification[] = [];
+        for (const n of validNotifs) {
+          const key = n.orderId && n.type ? `${n.orderId}_${n.type}` : n.id;
+          if (!seen.has(key)) {
+            seen.add(key);
+            notifs.push(n);
+          }
+        }
+
+        callbacks.forEach(cb => cb(notifs));
+        updateAppBadge(notifs.filter(n => !n.read).length);
+      },
+      error: (error) => {
+        console.error('[NotificationSystem] Listener error:', error);
+        errorCallbacks.forEach(cb => cb(error));
+      }
+    });
+
+    entry = { unsub, callbacks, errorCallbacks };
+    _notificationSubs[userId] = entry;
+  }
+
+  entry.callbacks.add(callback);
+  if (onError) entry.errorCallbacks.add(onError);
+
+  return () => {
+    entry.callbacks.delete(callback);
+    if (onError) entry.errorCallbacks.delete(onError);
+    if (entry.callbacks.size === 0) {
+      entry.unsub();
+      delete _notificationSubs[userId];
     }
-  });
+  };
 };
 
 export const markAsRead = async (userId: string, notifId: string) => {

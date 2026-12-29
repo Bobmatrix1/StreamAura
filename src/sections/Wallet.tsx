@@ -153,8 +153,8 @@ const Wallet: React.FC = () => {
       });
 
       // Combined History Listener (Transactions + Withdrawals)
-      const qTx = query(collection(db, 'transactions'), where('user_uid', '==', user.uid));
-      const qWd = query(collection(db, 'withdrawals'), where('user_uid', '==', user.uid));
+      const qTx = query(collection(db, 'transactions'), where('user_uid', '==', user.uid), limit(30));
+      const qWd = query(collection(db, 'withdrawals'), where('user_uid', '==', user.uid), limit(30));
       
       let allItems: any[] = [];
       const updateHistory = () => {

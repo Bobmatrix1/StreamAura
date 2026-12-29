@@ -183,7 +183,7 @@ const AdminDashboard: React.FC = () => {
   const [modalInputValue, setModalInputValue] = useState('');
 
   const loadWithdrawals = () => {
-    const q = query(collection(db, 'withdrawals'), orderBy('created_at', 'desc'));
+    const q = query(collection(db, 'withdrawals'), orderBy('created_at', 'desc'), limit(50));
     const unsubscribe = onSnapshot(q, (snap) => {
       setWithdrawals(snap.docs.map(d => ({ ...d.data(), id: d.id })));
       setIsLoading(false);

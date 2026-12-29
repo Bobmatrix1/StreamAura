@@ -535,21 +535,19 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
   // Dynamic Content Listeners (Defensive Pattern)
   useEffect(() => {
     let active = true;
-    let unsubCarousel: any;
-    let unsubTrailers: any;
-    let unsubUpcoming: any;
-
-    // Small delay to let React 19/Strict Mode finish its double-mount cycle
-    const timeout = setTimeout(() => {
-      if (!active) return;
-
-      unsubCarousel = onSnapshot(query(collection(db, 'cinema_carousel'), orderBy('createdAt', 'desc')), (snap) => {
-        if (active) setSlides(snap.docs.map(d => ({ ...d.data(), id: d.id } as CinemaSlide)));
-      }, (err) => console.error('Carousel Sync Error:', err));
-
-      unsubTrailers = onSnapshot(collection(db, 'cinema_trailers'), (snap) => {
-        if (active) {
-          const list = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+    // Firestore cost control: catalogs are admin-managed and change rarely,
+    // so load a bounded snapshot once per visit instead of holding live listeners.
+    const loadCatalog = async () => {
+      try {
+        const [carouselSnap, trailersSnap, upcomingSnap] = await Promise.all([
+          getDocs(query(collection(db, 'cinema_carousel'), orderBy('createdAt', 'desc'), limit(24))).catch(() => null),
+          getDocs(query(collection(db, 'cinema_trailers'), limit(24))).catch(() => null),
+          getDocs(query(collection(db, 'cinema_upcoming'), orderBy('createdAt', 'desc'), limit(24))).catch(() => null),
+        ]);
+        if (!active) return;
+        if (carouselSnap) setSlides(carouselSnap.docs.map(d => ({ ...d.data(), id: d.id } as CinemaSlide)));
+        if (trailersSnap) {
+          const list = trailersSnap.docs.map(d => ({ ...d.data(), id: d.id }));
           list.sort((a: any, b: any) => {
             const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (typeof a.createdAt === 'number' ? a.createdAt : 0);
             const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (typeof b.createdAt === 'number' ? b.createdAt : 0);
@@ -557,20 +555,13 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
           });
           setTrailers(list);
         }
-      }, (err) => console.error('Trailers Sync Error:', err));
-
-      unsubUpcoming = onSnapshot(query(collection(db, 'cinema_upcoming'), orderBy('createdAt', 'desc')), (snap) => {
-        if (active) setUpcoming(snap.docs.map(d => ({ ...d.data(), id: d.id })));
-      }, (err) => console.error('Upcoming Sync Error:', err));
-    }, 100);
-
-    return () => {
-      active = false;
-      clearTimeout(timeout);
-      if (unsubCarousel) unsubCarousel();
-      if (unsubTrailers) unsubTrailers();
-      if (unsubUpcoming) unsubUpcoming();
+        if (upcomingSnap) setUpcoming(upcomingSnap.docs.map(d => ({ ...d.data(), id: d.id })));
+      } catch (err) {
+        console.error('Cinema catalog load error:', err);
+      }
     };
+    loadCatalog();
+    return () => { active = false; };
   }, []);
 
   // Automated Curtain Loop & Poster Slide Logic
@@ -756,13 +747,21 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
 
   const [rooms, setRooms] = useState<any[]>([]);
 
-  // Real-time Rooms Listener
+  // Rooms list: bounded refresh every 3 minutes instead of a continuous listener.
   useEffect(() => {
+    let active = true;
     const q = query(collection(db, 'cinema_rooms'), orderBy('created_at', 'desc'), limit(12));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      setRooms(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })));
-    });
-    return () => unsubscribe();
+    const loadRooms = async () => {
+      try {
+        const snapshot = await getDocs(q);
+        if (active) setRooms(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })));
+      } catch (e) {
+        console.warn('Cinema rooms refresh error:', e);
+      }
+    };
+    loadRooms();
+    const timer = setInterval(loadRooms, 3 * 60 * 1000);
+    return () => { active = false; clearInterval(timer); };
   }, []);
 
   const handleShareRoom = (room: any) => {

@@ -17,7 +17,8 @@ import {
   deleteDoc, 
   doc, 
   query, 
-  onSnapshot 
+  getDocs,
+  limit
 } from 'firebase/firestore';
 import { Button } from '../components/ui/button';
 import { useToast } from '../contexts/ToastContext';
@@ -70,21 +71,21 @@ export const CinemaContentManager: React.FC = () => {
   const file2Ref = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const unsubCarousel = onSnapshot(query(collection(db, 'cinema_carousel')), (snap) => {
-      setCarouselItems(snap.docs.map(d => ({ ...d.data(), id: d.id } as CarouselItem)));
-    });
-    const unsubTrailers = onSnapshot(query(collection(db, 'cinema_trailers')), (snap) => {
-      setTrailers(snap.docs.map(d => ({ ...d.data(), id: d.id } as TrailerItem)));
-    });
-    const unsubUpcoming = onSnapshot(query(collection(db, 'cinema_upcoming')), (snap) => {
-      setUpcoming(snap.docs.map(d => ({ ...d.data(), id: d.id } as UpcomingItem)));
-    });
-
-    return () => {
-      unsubCarousel();
-      unsubTrailers();
-      unsubUpcoming();
+    let active = true;
+    // Bounded one-time load; reopen tab to see new admin edits.
+    const load = async () => {
+      const [carouselSnap, trailersSnap, upcomingSnap] = await Promise.all([
+        getDocs(query(collection(db, 'cinema_carousel'), limit(50))).catch(() => null),
+        getDocs(query(collection(db, 'cinema_trailers'), limit(50))).catch(() => null),
+        getDocs(query(collection(db, 'cinema_upcoming'), limit(50))).catch(() => null),
+      ]);
+      if (!active) return;
+      if (carouselSnap) setCarouselItems(carouselSnap.docs.map(d => ({ ...d.data(), id: d.id } as CarouselItem)));
+      if (trailersSnap) setTrailers(trailersSnap.docs.map(d => ({ ...d.data(), id: d.id } as TrailerItem)));
+      if (upcomingSnap) setUpcoming(upcomingSnap.docs.map(d => ({ ...d.data(), id: d.id } as UpcomingItem)));
     };
+    load();
+    return () => { active = false; };
   }, []);
 
   const resetForm = () => {

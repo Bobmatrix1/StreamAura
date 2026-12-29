@@ -184,7 +184,7 @@ const Referral: React.FC = () => {
       // Direct Firestore fallback
       if (user?.uid) {
         try {
-          const q = query(collection(db, 'users'), where('referredBy', '==', user.uid));
+          const q = query(collection(db, 'users'), where('referredBy', '==', user.uid), limit(50));
           const snap = await getDocs(q);
           const list = snap.docs.map(d => ({
             uid: d.id,
@@ -204,7 +204,7 @@ const Referral: React.FC = () => {
     let unsubReferrals: (() => void) | null = null;
     if (user?.uid) {
       try {
-        const q = query(collection(db, 'users'), where('referredBy', '==', user.uid));
+        const q = query(collection(db, 'users'), where('referredBy', '==', user.uid), limit(50));
         unsubReferrals = onSnapshot(q, (snap) => {
           const list = snap.docs.map(d => ({
             uid: d.id,
@@ -229,7 +229,7 @@ const Referral: React.FC = () => {
     if (user?.uid) {
       try {
         const activityRef = collection(db, 'game_wallets', user.uid, 'activity');
-        const q = query(activityRef, orderBy('timestamp', 'desc'), limit(100));
+        const q = query(activityRef, orderBy('timestamp', 'desc'), limit(30));
         unsubHistory = onSnapshot(q, (snap) => {
           const referralItems = snap.docs
             .map(d => ({ ...d.data(), id: d.id } as any))

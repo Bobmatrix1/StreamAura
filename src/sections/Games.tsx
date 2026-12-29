@@ -25,7 +25,7 @@ import { Badge } from '../components/ui/badge';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { db, auth } from '../lib/firebase';
-import { collection, doc, getDoc, query, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, getDoc, query, onSnapshot, setDoc, serverTimestamp, limit } from 'firebase/firestore';
 import { API_BASE_URL } from '../api/mediaApi';
 import { AuraCoinIcon } from '../components/AuraCoinIcon';
 
@@ -275,7 +275,7 @@ export default function Games() {
         }
       });
 
-      const unsubActivity = onSnapshot(collection(db, 'game_wallets', user.uid, 'activity'), (snap) => {
+      const unsubActivity = onSnapshot(query(collection(db, 'game_wallets', user.uid, 'activity'), limit(30)), (snap) => {
         const sorted = snap.docs.map(d => ({ ...d.data(), id: d.id }))
           .sort((a: any, b: any) => {
             const getTs = (item: any) => {
@@ -576,7 +576,7 @@ export default function Games() {
   const [rooms, setRooms] = useState<any[]>([]);
   useEffect(() => {
     // Include all statuses to ensure rooms don't "disappear" from the lobby until actually deleted
-    const q = query(collection(db, 'game_rooms'));
+    const q = query(collection(db, 'game_rooms'), limit(20));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const activeRooms = snapshot.docs
         .map(doc => ({ ...doc.data() as any, id: doc.id }))

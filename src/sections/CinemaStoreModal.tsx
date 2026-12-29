@@ -45,7 +45,7 @@ import type { ViewType } from '../types';
 import { STORE_CATEGORIES } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { API_BASE_URL } from '../api/mediaApi';
-import { collection, onSnapshot, doc, updateDoc } from 'firebase/firestore';
+import { collection, onSnapshot, doc, updateDoc, getDocs, limit, query } from 'firebase/firestore';
 import { CustomPlatformDropdown } from '../components/ui/CustomPlatformDropdown';
 import {
   LAGOS_LOCATION_CATEGORIES,
@@ -602,51 +602,55 @@ export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onCl
   useEffect(() => {
     if (!isOpen) return;
 
-    const unsubProducts = onSnapshot(collection(db, 'products'), (snap) => {
-      const prods = snap.docs.map(d => {
-        const data = d.data();
-        const isInStock = data.inStock ?? (data.available !== false && data.stockStatus !== 'out_of_stock');
-        const stockStatus = data.stockStatus || (isInStock ? 'in_stock' : 'out_of_stock');
-        return {
-          ...data,
-          id: d.id,
-          name: data.name || '',
-          description: data.description || '',
-          price: Number(data.price) || 0,
-          slashPrice: data.slashPrice ? Number(data.slashPrice) : undefined,
-          image: data.image || '',
-          vendorId: data.vendorId || '',
-          inStock: isInStock,
-          stockStatus,
-          available: data.available ?? isInStock,
-          quantity: data.quantity ?? 10,
-          category: data.category || 'Snacks',
-          rating: data.rating ? Number(data.rating) : undefined,
-          reviewCount: data.reviewCount ? Number(data.reviewCount) : undefined,
-          deliveryTime: data.deliveryTime || undefined
-        } as Product;
-      });
-      setProducts(prods);
-      setProductsLoaded(true);
-    }, (err) => {
-      console.error('Failed to listen to products:', err);
-      toast.error('Failed to load store products');
-      setProductsLoaded(true);
-    });
-
-    const unsubPartners = onSnapshot(collection(db, 'partners'), (snap) => {
-      setPartners(snap.docs.map(d => ({ ...d.data(), id: d.id } as Partner)));
-    }, (err) => console.error('Failed to listen to partners:', err));
-
-    const unsubVendors = onSnapshot(collection(db, 'vendors'), (snap) => {
-      setVendors(snap.docs.map(d => ({ ...d.data(), id: d.id } as Vendor)));
-    }, (err) => console.error('Failed to listen to vendors:', err));
-
-    return () => {
-      unsubProducts();
-      unsubPartners();
-      unsubVendors();
+    let active = true;
+    // Bounded one-time load on modal open instead of three collection-wide live listeners.
+    const loadStoreData = async () => {
+      try {
+        const [productsSnap, partnersSnap, vendorsSnap] = await Promise.all([
+          getDocs(query(collection(db, 'products'), limit(50))).catch(() => null),
+          getDocs(query(collection(db, 'partners'), limit(20))).catch(() => null),
+          getDocs(query(collection(db, 'vendors'), limit(20))).catch(() => null),
+        ]);
+        if (!active) return;
+        if (productsSnap) {
+          const prods = productsSnap.docs.map(d => {
+            const data = d.data();
+            const isInStock = data.inStock ?? (data.available !== false && data.stockStatus !== 'out_of_stock');
+            const stockStatus = data.stockStatus || (isInStock ? 'in_stock' : 'out_of_stock');
+            return {
+              ...data,
+              id: d.id,
+              name: data.name || '',
+              description: data.description || '',
+              price: Number(data.price) || 0,
+              slashPrice: data.slashPrice ? Number(data.slashPrice) : undefined,
+              image: data.image || '',
+              vendorId: data.vendorId || '',
+              inStock: isInStock,
+              stockStatus,
+              available: data.available ?? isInStock,
+              quantity: data.quantity ?? 10,
+              category: data.category || 'Snacks',
+              rating: data.rating ? Number(data.rating) : undefined,
+              reviewCount: data.reviewCount ? Number(data.reviewCount) : undefined,
+              deliveryTime: data.deliveryTime || undefined
+            } as Product;
+          });
+          setProducts(prods);
+        } else {
+          toast.error('Failed to load store products');
+        }
+        if (partnersSnap) setPartners(partnersSnap.docs.map(d => ({ ...d.data(), id: d.id } as Partner)));
+        if (vendorsSnap) setVendors(vendorsSnap.docs.map(d => ({ ...d.data(), id: d.id } as Vendor)));
+      } catch (err) {
+        console.error('Failed to load store data:', err);
+        toast.error('Failed to load store products');
+      } finally {
+        if (active) setProductsLoaded(true);
+      }
     };
+    loadStoreData();
+    return () => { active = false; };
   }, [isOpen]);
 
   const addToCart = (product: Product, quantity: number = 1) => {
