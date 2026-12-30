@@ -37,7 +37,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { uploadFile } from '@/lib/firebase';
+import { uploadManager } from '@/lib/uploadManager';
 import * as mediaApi from '../api/mediaApi';
 import { 
   logSearch, 
@@ -290,14 +290,27 @@ const MovieDownloader: React.FC = () => {
   const handleUploadMovieFromDetails = async () => {
     if (!uploadMovieTarget) return;
     if (!uploadMovieFile) return showError('Please select a movie video file');
-    requireAuth(async () => {
+    const meta = uploadMovieTarget;
+    const file = uploadMovieFile;
+    // Close modal immediately; upload continues in background via uploadManager.
+    setUploadMovieTarget(null);
+    setUploadMovieFile(null);
+    setUploadMovieProgress(0);
+    setUploadingMovie(false);
+    showSuccess(`Upload started for "${meta.title || meta.name || 'Movie'}". Track progress in Movie Manager.`);
+
+    void (async () => {
       try {
-        setUploadingMovie(true);
-        setUploadMovieProgress(1);
-        const videoUrl = await uploadFile(uploadMovieFile, 'movies/files', 'movies', (p) => setUploadMovieProgress(Math.round(p)));
+        const videoUrl = await uploadManager.uploadFile({
+          title: `${meta.title || meta.name || 'Movie'} (Video)`,
+          kind: 'video',
+          file,
+          folder: 'movies/files',
+          bucketType: 'movies',
+          onProgress: (p) => setUploadMovieProgress(p),
+        });
         const { auth } = await import('../lib/firebase');
         const token = await auth.currentUser?.getIdToken();
-        const meta = uploadMovieTarget;
         const payload = {
           title: meta.title || meta.name || 'Untitled',
           description: meta.description || meta.tmdb?.overview || '',
@@ -316,21 +329,17 @@ const MovieDownloader: React.FC = () => {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error((data as any).detail || 'Upload failed');
         showSuccess('Movie uploaded to Aura Library');
-        setUploadMovieTarget(null);
-        setUploadMovieFile(null);
-        setUploadMovieProgress(0);
-        // refresh aura library
         try {
           const r = await fetch(`${mediaApi.API_BASE_URL}/api/cinema/movie-library`);
           const d = await r.json();
           setAuraLibraryMovies(Array.isArray(d.items) ? d.items : []);
         } catch {}
       } catch (e: any) {
-        showError(e.message || 'Failed to upload movie');
-      } finally {
-        setUploadingMovie(false);
+        if (!String(e?.message || '').toLowerCase().includes('cancel')) {
+          showError(e.message || 'Failed to upload movie');
+        }
       }
-    });
+    })();
   };
 
   useEffect(() => {
