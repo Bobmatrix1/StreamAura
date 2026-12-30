@@ -33,6 +33,7 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
   const [preorders, setPreorders] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [uploads, setUploads] = useState<ManagedUpload[]>(uploadManager.getAll());
+  const [deleteTarget, setDeleteTarget] = useState<LibraryItem | null>(null);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -127,13 +128,15 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
     })();
   };
 
-  const handleDelete = async (id: string) => {
-    if (!window.confirm('Delete this movie from the library? This will also try to remove its files from storage.')) return;
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    const id = deleteTarget.id;
     try {
       const res = await fetch(`${API_BASE_URL}/api/cinema/movie-library/${id}`, { method: 'DELETE', headers: await tokenHeaders() });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error((data as any).detail || 'Delete failed');
       setItems(prev => prev.filter(i => i.id !== id));
+      setDeleteTarget(null);
       showSuccess('Movie deleted');
     } catch (e: any) {
       showError(e.message || 'Delete failed');
@@ -293,7 +296,7 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
                       <p className="text-[10px] text-white/40 uppercase">{item.year || '—'} {item.genre ? `• ${item.genre}` : ''}</p>
                       <p className="text-[10px] text-white/30 truncate mt-1">{item.description || 'No description'}</p>
                     </div>
-                    <Button variant="ghost" size="icon" onClick={() => handleDelete(item.id)} className="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 shrink-0">
+                    <Button variant="ghost" size="icon" onClick={() => setDeleteTarget(item)} className="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 shrink-0">
                       <Trash2 className="w-4 h-4" />
                     </Button>
                   </div>
@@ -303,8 +306,28 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
           </Card>
         </div>
       )}
+
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl bg-[#121228] border border-white/10 p-6 shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/20 flex items-center justify-center mb-4">
+              <Trash2 className="w-6 h-6 text-rose-400" />
+            </div>
+            <h3 className="text-lg font-black text-white">Delete movie?</h3>
+            <p className="text-sm text-white/60 mt-2">
+              Delete <span className="text-white font-semibold">"{deleteTarget.title}"</span> from the library. This will also try to remove its files from storage.
+            </p>
+            <div className="flex gap-3 mt-6">
+              <button onClick={() => setDeleteTarget(null)} className="flex-1 py-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-sm transition-colors">Cancel</button>
+              <button onClick={handleDelete} className="flex-1 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm transition-colors">Delete Movie</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+
+
 
 
