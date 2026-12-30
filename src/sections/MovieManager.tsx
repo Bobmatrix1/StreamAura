@@ -172,8 +172,7 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
         </div>
       </div>
 
-      {uploads.length > 0 && (
-        <Card className="p-4 bg-[#0b1021] border-white/10 space-y-3">
+      <Card className="p-4 bg-[#0b1021] border-white/10 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-black uppercase tracking-wider text-white flex items-center gap-2"><Upload className="w-4 h-4 text-cyan-400" /> Uploads</h2>
@@ -181,6 +180,9 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
             </div>
             <span className="text-[10px] text-white/40 font-bold uppercase">{uploads.filter(u => u.status==='uploading' || u.status==='queued' || u.status==='paused').length} active</span>
           </div>
+          {uploads.length === 0 ? (
+            <div className="text-[11px] text-white/40 border border-dashed border-white/10 rounded-xl p-4 text-center">No uploads yet. Start an upload and it will appear here.</div>
+          ) : (
           <div className="space-y-2">
             {uploads.slice(0, 8).map((u) => (
               <div key={u.id} className="p-3 rounded-xl bg-white/5 border border-white/10">
@@ -212,8 +214,8 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
               </div>
             ))}
           </div>
+          )}
         </Card>
-      )}
 
       {tab === 'content' ? (
         <CinemaContentManager />
