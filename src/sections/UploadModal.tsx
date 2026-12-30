@@ -75,9 +75,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({ preOrder, onClose, onS
   const [year, setYear] = useState(preOrder.year || new Date().getFullYear().toString());
   const [rating, setRating] = useState(preOrder.rating || '8.5');
 
-  const [isFulfilling, setIsFulfilling] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [uploadStatusText, setUploadStatusText] = useState('');
+  const [isFulfilling] = useState(false);
+  const [uploadProgress] = useState(0);
+  const [uploadStatusText] = useState('');
   const { showSuccess, showError } = useToast();
 
   const movieInputRef = React.useRef<HTMLInputElement>(null);
@@ -125,74 +125,89 @@ export const UploadModal: React.FC<UploadModalProps> = ({ preOrder, onClose, onS
     }
 
     if (!title.trim()) {
-      showError('Movie/Series title cannot be empty.');
+      showError('Please enter a movie title.');
       return;
     }
 
-    setIsFulfilling(true);
-    setUploadProgress(0);
+    const payload = {
+      preOrderId: preOrder.id,
+      userId: preOrder.userId,
+      title: title.trim(),
+      originalTitle: preOrder.title,
+      description: description.trim(),
+      genre: genre.trim(),
+      year: year.trim(),
+      rating: rating.trim(),
+      adminNotes: adminNotes.trim(),
+      sourceMode,
+      coverMode,
+      directMovieUrl: resolvedMovieUrl,
+      customCoverUrl: resolvedCoverUrl,
+      movieFile,
+      coverFile,
+      thumbnail: preOrder.thumbnail || '',
+      movieId: preOrder.movieId,
+      mediaType: preOrder.mediaType,
+      season: preOrder.season?.toString(),
+      episode: preOrder.episode?.toString(),
+    };
 
-    try {
-      // 1. Upload Cover if file mode
-      if (coverMode === 'file' && coverFile) {
-        setUploadStatusText('Uploading custom artwork to Cloudflare R2...');
-        resolvedCoverUrl = await uploadManager.uploadFile({
-          title: `${title || preOrder.title || 'Pre-order'} (Cover)`,
-          kind: 'poster',
-          file: coverFile,
-          folder: 'preorders/covers',
-          bucketType: 'assets',
-          onProgress: (p) => setUploadProgress(Math.floor(p * 0.2)),
-        });
-      }
+    showSuccess(`Upload started for "${payload.title}". It will auto-fulfill and notify the user when finished.`);
+    onClose();
 
-      // 2. Upload Video if file mode
-      if (sourceMode === 'file' && movieFile) {
-        setUploadStatusText(`Uploading 4K Video file (${(movieFile.size / (1024 * 1024)).toFixed(1)} MB)...`);
-        resolvedMovieUrl = await uploadManager.uploadFile({
-          title: `${title || preOrder.title || 'Pre-order'} (Video)`,
-          kind: 'video',
-          file: movieFile,
-          folder: 'preorders/movies',
-          bucketType: 'movies',
-          onProgress: (p) => setUploadProgress(20 + Math.floor(p * 0.75)),
-        });
-      }
+    void (async () => {
+      try {
+        let finalMovieUrl = payload.directMovieUrl;
+        let finalCoverUrl = payload.customCoverUrl || payload.thumbnail;
 
-      setUploadStatusText('Indexing in Global Catalog & Notifying User...');
-      setUploadProgress(98);
-
-      // 3. Fulfill Pre-order, Save to Cloud Catalog & Trigger Notification
-      await fulfillPreOrder(
-        preOrder.id,
-        preOrder.userId,
-        title.trim(),
-        resolvedMovieUrl,
-        resolvedCoverUrl,
-        preOrder.movieId,
-        preOrder.mediaType,
-        preOrder.season?.toString(),
-        preOrder.episode?.toString(),
-        {
-          description: description.trim(),
-          year: year.trim(),
-          rating: rating.trim(),
-          adminNotes: adminNotes.trim(),
-          genre
+        if (payload.coverMode === 'file' && payload.coverFile) {
+          finalCoverUrl = await uploadManager.uploadFile({
+            title: `${payload.title} (Cover)`,
+            kind: 'poster',
+            file: payload.coverFile,
+            folder: 'preorders/covers',
+            bucketType: 'assets',
+          });
         }
-      );
 
-      setUploadProgress(100);
-      showSuccess(`"${title}" delivered! ${preOrder.userName} has been notified.`);
-      onSuccess();
-      onClose();
-    } catch (err: any) {
-      console.error('Fulfill pre-order error:', err);
-      showError(err.message || 'Failed to fulfill order');
-    } finally {
-      setIsFulfilling(false);
-      setUploadStatusText('');
-    }
+        if (payload.sourceMode === 'file' && payload.movieFile) {
+          finalMovieUrl = await uploadManager.uploadFile({
+            title: `${payload.title} (Video)`,
+            kind: 'video',
+            file: payload.movieFile,
+            folder: 'preorders/movies',
+            bucketType: 'movies',
+          });
+        }
+
+        await fulfillPreOrder(
+          payload.preOrderId,
+          payload.userId,
+          payload.originalTitle,
+          finalMovieUrl,
+          finalCoverUrl,
+          payload.movieId,
+          payload.mediaType,
+          payload.season,
+          payload.episode,
+          {
+            description: payload.description,
+            genre: payload.genre,
+            year: payload.year,
+            rating: payload.rating,
+            adminNotes: payload.adminNotes
+          }
+        );
+
+        showSuccess(`${payload.title} delivered, fulfilled, and user notified.`);
+        onSuccess();
+      } catch (error: any) {
+        console.error('Fulfillment error:', error);
+        if (!String(error?.message || '').toLowerCase().includes('cancel')) {
+          showError(error.message || 'Failed to upload and fulfill pre-order.');
+        }
+      }
+    })();
   };
 
   return createPortal(
