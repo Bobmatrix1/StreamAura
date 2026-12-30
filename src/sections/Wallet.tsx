@@ -293,17 +293,12 @@ const WalletContent: React.FC = () => {
 
   useEffect(() => {
     if (user?.uid && activeTab === 'host') {
-      const unsubWallet = onSnapshot(doc(db, 'room_wallets', user.uid), () => {
-        // Just keeping the listener alive if needed for specific host things,
-        // but stats are now room-specific.
-      });
-
       const q = query(collection(db, 'cinema_rooms'), where('host_uid', '==', user.uid), orderBy('created_at', 'desc'), limit(10));
       const unsubRooms = onSnapshot(q, (snap) => {
         setHostRooms(snap.docs.map(d => ({ ...d.data(), id: d.id })));
       });
 
-      return () => { unsubWallet(); unsubRooms(); };
+      return () => { unsubRooms(); };
     }
   }, [user?.uid, activeTab]);
 
