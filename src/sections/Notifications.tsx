@@ -838,7 +838,7 @@ const NotificationsContent: React.FC = () => {
                                 : 'bg-amber-500/15 text-amber-400 border-amber-500/30 shadow-sm shadow-amber-500/10'
                             }`}>
                               {notif.type === 'preorder_delivered' || notif.badgeText?.toLowerCase().includes('fulfilled') ? <Check className="w-2.5 h-2.5" /> : null}
-                              {notif.badgeText || (notif.type === 'preorder_delivered' ? 'Order Fulfilled' : 'Queued for Upload')}
+                              {notif.badgeText || (notif.type === 'preorder_delivered' ? 'Ready to Watch' : 'Pre-order Received')}
                             </span>
                           </div>
                         </div>
@@ -1015,3 +1015,4 @@ const Notifications: React.FC = () => {
 };
 
 export default Notifications;
+

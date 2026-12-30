@@ -218,8 +218,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({ preOrder, onClose, onS
             </p>
           </div>
           <button 
-            onClick={onClose} 
-            disabled={isFulfilling}
+            onClick={() => { if (isFulfilling) { const ok = window.confirm('Upload/delivery is in progress. Closing may interrupt it. Close anyway?'); if (!ok) return; } onClose(); }} 
+            disabled={false}
             className="p-2 sm:p-2.5 hover:bg-white/10 rounded-2xl text-white/50 hover:text-white transition-all cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
@@ -585,3 +585,4 @@ export const UploadModal: React.FC<UploadModalProps> = ({ preOrder, onClose, onS
     document.body
   );
 };
+

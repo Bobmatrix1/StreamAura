@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Film, Upload, Trash2, Plus, Loader2, LayoutDashboard, ClipboardList, Check } from 'lucide-react';
+import { Film, Upload, Trash2, Plus, LayoutDashboard, ClipboardList, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
-import { uploadFile, getAllPreOrders, updatePreOrderStatus } from '@/lib/firebase';
+import { getAllPreOrders, updatePreOrderStatus } from '@/lib/firebase';
+import { uploadManager, type ManagedUpload } from '@/lib/uploadManager';
 import { API_BASE_URL } from '@/api/mediaApi';
 import { CinemaContentManager } from './CinemaContentManager';
 import MovieDownloader from './MovieDownloader';
@@ -31,8 +32,7 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [preorders, setPreorders] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [uploads, setUploads] = useState<ManagedUpload[]>(uploadManager.getAll());
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -41,6 +41,8 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
   const [rating, setRating] = useState('');
   const [posterFile, setPosterFile] = useState<File | null>(null);
   const [videoFile, setVideoFile] = useState<File | null>(null);
+
+  useEffect(() => uploadManager.subscribe(setUploads), []);
 
   const tokenHeaders = async () => {
     const { auth } = await import('@/lib/firebase');
@@ -78,28 +80,51 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!posterFile || !videoFile || !title.trim()) return showError('Title, poster and video are required');
-    try {
-      setSaving(true);
-      setProgress(1);
-      const posterUrl = await uploadFile(posterFile, 'movies/posters', 'assets', (p) => setProgress(Math.round(p * 0.3)));
-      const videoUrl = await uploadFile(videoFile, 'movies/files', 'movies', (p) => setProgress(30 + Math.round(p * 0.7)));
-      const res = await fetch(`${API_BASE_URL}/api/cinema/movie-library`, {
-        method: 'POST',
-        headers: await tokenHeaders(),
-        body: JSON.stringify({ title, description, year, genre, rating, poster_url: posterUrl, video_url: videoUrl, content_type: 'movie' }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error((data as any).detail || 'Upload failed');
-      showSuccess('Movie uploaded to library');
-      setTitle(''); setDescription(''); setYear(''); setGenre(''); setRating(''); setPosterFile(null); setVideoFile(null); setProgress(0);
-      const p = document.getElementById('mgr-poster') as HTMLInputElement | null; if (p) p.value = '';
-      const v = document.getElementById('mgr-video') as HTMLInputElement | null; if (v) v.value = '';
-      loadItems();
-    } catch (e: any) {
-      showError(e.message || 'Upload failed');
-    } finally {
-      setSaving(false);
-    }
+
+    const payload = { title: title.trim(), description, year, genre, rating, posterFile, videoFile };
+    // Reset form immediately so user can queue another upload.
+    setTitle(''); setDescription(''); setYear(''); setGenre(''); setRating(''); setPosterFile(null); setVideoFile(null);
+    const pInput = document.getElementById('mgr-poster') as HTMLInputElement | null; if (pInput) pInput.value = '';
+    const vInput = document.getElementById('mgr-video') as HTMLInputElement | null; if (vInput) vInput.value = '';
+    showSuccess(`Upload started for "${payload.title}". You can keep using the app.`);
+
+    void (async () => {
+      try {
+        const posterUrl = await uploadManager.uploadFile({
+          title: `${payload.title} (Poster)`,
+          kind: 'poster',
+          file: payload.posterFile,
+          folder: 'movies/posters',
+          bucketType: 'assets',
+          onProgress: () => {},
+        });
+        const videoUrl = await uploadManager.uploadFile({
+          title: `${payload.title} (Video)`,
+          kind: 'video',
+          file: payload.videoFile,
+          folder: 'movies/files',
+          bucketType: 'movies',
+          onProgress: () => {},
+        });
+        const res = await fetch(`${API_BASE_URL}/api/cinema/movie-library`, {
+          method: 'POST',
+          headers: await tokenHeaders(),
+          body: JSON.stringify({ title: payload.title, description: payload.description, year: payload.year, genre: payload.genre, rating: payload.rating, poster_url: posterUrl, video_url: videoUrl, content_type: 'movie' }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error((data as any).detail || 'Upload failed');
+        showSuccess(`"${payload.title}" uploaded to library.`);
+        loadItems();
+      } catch (e: any) {
+        if (String(e?.message || '').toLowerCase().includes('cancel')) {
+          showError(`Upload cancelled: ${payload.title}`);
+        } else {
+          showError(e.message || `Upload failed: ${payload.title}`);
+        }
+      } finally {
+        // upload tracked by uploadManager
+      }
+    })();
   };
 
   const handleDelete = async (id: string) => {
@@ -143,6 +168,49 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
           <Button variant={tab === 'content' ? 'default' : 'outline'} onClick={() => setTab('content')} className="rounded-xl text-xs font-bold uppercase">Carousel & Content</Button>
         </div>
       </div>
+
+      {uploads.length > 0 && (
+        <Card className="p-4 bg-[#0b1021] border-white/10 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-black uppercase tracking-wider text-white flex items-center gap-2"><Upload className="w-4 h-4 text-cyan-400" /> Uploads</h2>
+              <p className="text-[10px] text-white/45 mt-1">Uploads continue while you use the app. Keep this tab/app open until complete. If network drops, they pause and auto-continue.</p>
+            </div>
+            <span className="text-[10px] text-white/40 font-bold uppercase">{uploads.filter(u => u.status==='uploading' || u.status==='queued' || u.status==='paused').length} active</span>
+          </div>
+          <div className="space-y-2">
+            {uploads.slice(0, 8).map((u) => (
+              <div key={u.id} className="p-3 rounded-xl bg-white/5 border border-white/10">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white truncate">{u.title}</p>
+                    <p className="text-[10px] text-white/45 truncate">{u.fileName}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className={`text-[10px] font-black uppercase px-2 py-1 rounded-full ${u.status==='completed' ? 'bg-emerald-500/15 text-emerald-300' : u.status==='error' ? 'bg-rose-500/15 text-rose-300' : u.status==='paused' ? 'bg-amber-500/15 text-amber-300' : u.status==='cancelled' ? 'bg-white/10 text-white/50' : 'bg-cyan-500/15 text-cyan-300'}`}>
+                      {u.status}
+                    </span>
+                    {(u.status === 'uploading' || u.status === 'queued' || u.status === 'paused') && (
+                      <button onClick={() => uploadManager.cancel(u.id)} className="p-1.5 rounded-lg bg-white/5 hover:bg-rose-500/20 text-white/60 hover:text-rose-300" title="Cancel upload">
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {(u.status === 'completed' || u.status === 'error' || u.status === 'cancelled') && (
+                      <button onClick={() => uploadManager.remove(u.id)} className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/50" title="Remove">
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-2 h-1.5 bg-white/10 rounded-full overflow-hidden">
+                  <div className={`h-full transition-all ${u.status==='error' ? 'bg-rose-500' : u.status==='paused' ? 'bg-amber-400' : u.status==='completed' ? 'bg-emerald-400' : 'bg-cyan-400'}`} style={{ width: `${u.progress}%` }} />
+                </div>
+                <p className="text-[10px] text-white/40 mt-1">{u.message || ''}</p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {tab === 'content' ? (
         <CinemaContentManager />
@@ -199,9 +267,10 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
               <input id="mgr-poster" type="file" accept="image/*" onChange={e => setPosterFile(e.target.files?.[0] || null)} className="block w-full text-xs text-white/70" />
               <label className="block text-xs text-white/60 font-bold">Movie video file *</label>
               <input id="mgr-video" type="file" accept="video/*" onChange={e => setVideoFile(e.target.files?.[0] || null)} className="block w-full text-xs text-white/70" />
-              <Button type="submit" disabled={saving} className="w-full h-11 rounded-xl font-black uppercase text-xs bg-cyan-600 hover:bg-cyan-500 text-white">
-                {saving ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Uploading {progress}%</> : <><Upload className="w-4 h-4 mr-2" /> Upload Movie</>}
+              <Button type="submit" className="w-full h-11 rounded-xl font-black uppercase text-xs bg-cyan-600 hover:bg-cyan-500 text-white">
+                <Upload className="w-4 h-4 mr-2" /> Start Upload
               </Button>
+              <p className="text-[10px] text-white/40 text-center">You can start multiple uploads. Closing this form or switching pages inside the app won’t stop active uploads.</p>
             </form>
           </Card>
 
@@ -237,3 +306,4 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
     </div>
   );
 }
+

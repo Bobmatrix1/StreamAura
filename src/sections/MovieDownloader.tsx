@@ -371,11 +371,19 @@ const MovieDownloader: React.FC = () => {
   };
 
   const handleDownloadLibraryMovie = async (movie: any) => {
-    const url = movie.video_url || movie.movie_file;
-    if (!url) return showError('No downloadable file for this movie');
+    const sourceUrl = movie.video_url || movie.movie_file || movie.streamUrl || movie.downloadUrl;
+    if (!sourceUrl) return showError('No downloadable file for this movie');
     try {
+      const { auth } = await import('../lib/firebase');
+      const token = await auth.currentUser?.getIdToken?.();
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const params = new URLSearchParams({ url: sourceUrl });
+      const res = await fetch(`${mediaApi.API_BASE_URL}/api/cinema/stream-url?${params.toString()}`, { headers });
+      const data = await res.json().catch(() => ({} as any));
+      const finalUrl = (res.ok && (data.stream_url || data.streamUrl)) ? (data.stream_url || data.streamUrl) : sourceUrl;
       const a = document.createElement('a');
-      a.href = url;
+      a.href = finalUrl;
       a.target = '_blank';
       a.rel = 'noopener';
       a.download = `${(movie.title || 'movie').replace(/[^a-z0-9]/gi, '_')}.mp4`;
@@ -383,7 +391,7 @@ const MovieDownloader: React.FC = () => {
       a.click();
       document.body.removeChild(a);
     } catch {
-      window.open(url, '_blank');
+      window.open(sourceUrl, '_blank');
     }
   };
 
@@ -1517,9 +1525,21 @@ const MovieDownloader: React.FC = () => {
   };
 
   const handleDownload = () => {
-    requireAuth(() => {
+    requireAuth(async () => {
       if (!cloudData) return;
-      window.open(cloudData.downloadUrl, '_blank');
+      const sourceUrl = cloudData.downloadUrl || cloudData.streamUrl;
+      if (!sourceUrl) return;
+      try {
+        const { auth } = await import('../lib/firebase');
+        const token = await auth.currentUser?.getIdToken?.();
+        const headers: Record<string, string> = {};
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const res = await fetch(`${mediaApi.API_BASE_URL}/api/cinema/stream-url?${new URLSearchParams({ url: sourceUrl }).toString()}`, { headers });
+        const data = await res.json().catch(() => ({} as any));
+        window.open((res.ok && (data.stream_url || data.streamUrl)) ? (data.stream_url || data.streamUrl) : sourceUrl, '_blank');
+      } catch {
+        window.open(sourceUrl, '_blank');
+      }
     });
   };
 
@@ -2080,13 +2100,13 @@ const MovieDownloader: React.FC = () => {
                             ) : null;
                             return (
                               <>
-                                <button onClick={() => handleWatchSolo(libMatch)} className="px-3.5 py-1 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-black border border-cyan-500/30 flex items-center gap-1.5 uppercase transition-all active:scale-95 cursor-pointer">
+                                <button onClick={() => handleWatchSolo(libMatch)} className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-black border border-cyan-300/20 flex items-center gap-2 uppercase tracking-wide transition-all active:scale-[0.98] cursor-pointer shadow-lg shadow-cyan-500/20">
                                   <Play className="w-3 h-3 fill-current" /> Watch Now
                                 </button>
-                                <button onClick={() => handleWatchInPublicRoom(libMatch)} disabled={creatingRoom} className="px-3.5 py-1 rounded-full bg-purple-600 hover:bg-purple-500 disabled:opacity-60 text-white text-xs font-black border border-purple-500/30 flex items-center gap-1.5 uppercase transition-all active:scale-95 cursor-pointer">
+                                <button onClick={() => handleWatchInPublicRoom(libMatch)} disabled={creatingRoom} className="px-4 py-2.5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] disabled:opacity-60 text-white text-xs font-black border border-white/15 flex items-center gap-2 uppercase tracking-wide transition-all active:scale-[0.98] cursor-pointer">
                                   {creatingRoom ? <Loader2 className="w-3 h-3 animate-spin" /> : <Users className="w-3 h-3" />} Watch with Friends
                                 </button>
-                                <button onClick={() => handleDownloadLibraryMovie(libMatch)} className="px-3.5 py-1 rounded-full bg-white/10 hover:bg-white/15 text-white text-xs font-black border border-white/20 flex items-center gap-1.5 uppercase transition-all active:scale-95 cursor-pointer">
+                                <button onClick={() => handleDownloadLibraryMovie(libMatch)} className="px-4 py-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-white/90 text-xs font-black border border-white/10 flex items-center gap-2 uppercase tracking-wide transition-all active:scale-[0.98] cursor-pointer">
                                   <Download className="w-3 h-3" /> Download
                                 </button>
                                 {(user?.isAdmin || user?.isMovieManager) && (
@@ -2322,15 +2342,17 @@ const MovieDownloader: React.FC = () => {
                                   <ShieldAlert className="text-amber-400 w-5 h-5 flex-shrink-0" />
                                   <p className="text-xs text-amber-200 font-medium leading-relaxed">
                                     {selectedMovie.mediaType === 'series' 
-                                      ? `Episode ${selectedEpisode} of Season ${selectedSeason} is not in our cloud cache yet.` 
-                                      : "This movie is queued for upload."} 
-                                    Pre-order now for high-speed cloud provisioning.
+                                      ? `Episode ${selectedEpisode} of Season ${selectedSeason} is not available on StreamAura yet.` 
+                                      : "This movie is not available on StreamAura yet."} 
+                                    Pre-order now and we’ll notify you when it’s ready.
                                   </p>
                                 </div>
                                 {findAuraLibraryMatch(selectedMovie) ? (
-                                  <div className="w-full py-4 bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 font-black uppercase tracking-wider text-xs rounded-2xl flex items-center justify-center gap-2 shadow-xl shadow-cyan-500/10 select-none">
-                                    <Check className="w-4 h-4 text-cyan-400" />
-                                    <span>Available on StreamAura — use Watch Now above</span>
+                                  <div className="w-full py-4 px-4 bg-emerald-500/10 border border-emerald-500/25 text-emerald-200 rounded-2xl flex items-center justify-center gap-2.5 shadow-lg shadow-emerald-500/5 select-none">
+                                    <span className="w-7 h-7 rounded-full bg-emerald-500/20 flex items-center justify-center shrink-0">
+                                      <Check className="w-4 h-4 text-emerald-300" />
+                                    </span>
+                                    <span className="text-sm font-semibold tracking-tight">This movie is available to watch now.</span>
                                   </div>
                                 ) : (preorderedMovieIds.has(String(selectedMovie.id)) || preOrderSuccess ? (
                                   <div className="w-full py-4 bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-black uppercase tracking-wider text-xs rounded-2xl flex items-center justify-center gap-2 shadow-xl shadow-emerald-500/10 select-none">
@@ -3233,9 +3255,9 @@ const MovieDownloader: React.FC = () => {
                       </button>
 
                       {activeTrailer.movie && findAuraLibraryMatch(activeTrailer.movie) ? (
-                        <div className="px-4 py-2 rounded-xl bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-lg shadow-cyan-500/10 select-none">
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Available on StreamAura</span>
+                        <div className="px-4 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/25 text-emerald-200 text-sm font-semibold flex items-center gap-2 shadow-lg shadow-emerald-500/5 select-none">
+                          <Check className="w-4 h-4 text-emerald-300" />
+                          <span>Available to watch now</span>
                         </div>
                       ) : activeTrailer.movie && (preorderedMovieIds.has(String(activeTrailer.movie.id)) || ((activeTrailer.movie as any).subjectId && preorderedMovieIds.has(String((activeTrailer.movie as any).subjectId)))) ? (
                         <div className="px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-lg shadow-emerald-500/10 select-none">
@@ -3486,3 +3508,6 @@ const SkeletonDiscovery = () => (
 );
 
 export default MovieDownloader;
+
+
+
