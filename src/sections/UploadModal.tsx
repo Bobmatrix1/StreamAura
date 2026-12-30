@@ -18,7 +18,8 @@ import {
   Star,
   ChevronDown
 } from 'lucide-react';
-import { fulfillPreOrder, uploadFile, type PreOrder } from '../lib/firebase';
+import { fulfillPreOrder, type PreOrder } from '../lib/firebase';
+import { uploadManager } from '../lib/uploadManager';
 import { useToast } from '../contexts/ToastContext';
 
 interface UploadModalProps {
@@ -135,16 +136,26 @@ export const UploadModal: React.FC<UploadModalProps> = ({ preOrder, onClose, onS
       // 1. Upload Cover if file mode
       if (coverMode === 'file' && coverFile) {
         setUploadStatusText('Uploading custom artwork to Cloudflare R2...');
-        resolvedCoverUrl = await uploadFile(coverFile, 'preorders/covers', 'assets', (p) => {
-          setUploadProgress(Math.floor(p * 0.2));
+        resolvedCoverUrl = await uploadManager.uploadFile({
+          title: `${title || preOrder.title || 'Pre-order'} (Cover)`,
+          kind: 'poster',
+          file: coverFile,
+          folder: 'preorders/covers',
+          bucketType: 'assets',
+          onProgress: (p) => setUploadProgress(Math.floor(p * 0.2)),
         });
       }
 
       // 2. Upload Video if file mode
       if (sourceMode === 'file' && movieFile) {
         setUploadStatusText(`Uploading 4K Video file (${(movieFile.size / (1024 * 1024)).toFixed(1)} MB)...`);
-        resolvedMovieUrl = await uploadFile(movieFile, 'preorders/movies', 'movies', (p) => {
-          setUploadProgress(20 + Math.floor(p * 0.75));
+        resolvedMovieUrl = await uploadManager.uploadFile({
+          title: `${title || preOrder.title || 'Pre-order'} (Video)`,
+          kind: 'video',
+          file: movieFile,
+          folder: 'preorders/movies',
+          bucketType: 'movies',
+          onProgress: (p) => setUploadProgress(20 + Math.floor(p * 0.75)),
         });
       }
 
