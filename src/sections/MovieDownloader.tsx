@@ -274,6 +274,8 @@ const MovieDownloader: React.FC = () => {
   const [libraryActionMovie, setLibraryActionMovie] = useState<any | null>(null);
   const [soloPlayerMovie, setSoloPlayerMovie] = useState<any | null>(null);
   const [creatingRoom, setCreatingRoom] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<Record<string, number>>({});
+  const [downloadingIds, setDownloadingIds] = useState<Record<string, boolean>>({});
   const [uploadMovieTarget, setUploadMovieTarget] = useState<any | null>(null);
   const [uploadMovieFile, setUploadMovieFile] = useState<File | null>(null);
   const [uploadingMovie, setUploadingMovie] = useState(false);
@@ -386,8 +388,14 @@ const MovieDownloader: React.FC = () => {
   const handleDownloadLibraryMovie = async (movie: any) => {
     const sourceUrl = movie.video_url || movie.movie_file || movie.streamUrl || movie.downloadUrl;
     if (!sourceUrl) return showError('No downloadable file for this movie');
+    const id = String(movie.id || movie._id || sourceUrl);
+    if (downloadingIds[id]) return;
+    setDownloadingIds(prev => ({ ...prev, [id]: true }));
+    setDownloadProgress(prev => ({ ...prev, [id]: 0 }));
+    const fileName = `${(movie.title || 'movie').replace(/[^a-z0-9]/gi, '_')}.mp4`;
     try {
       const { auth } = await import('../lib/firebase');
+      const { showDownloadStartingNotification, updateDownloadProgressNotification, showDownloadCompleteNotification } = await import('../lib/downloadNotification');
       const token = await auth.currentUser?.getIdToken?.();
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -395,16 +403,74 @@ const MovieDownloader: React.FC = () => {
       const res = await fetch(`${mediaApi.API_BASE_URL}/api/cinema/stream-url?${params.toString()}`, { headers });
       const data = await res.json().catch(() => ({} as any));
       const finalUrl = (res.ok && (data.stream_url || data.streamUrl)) ? (data.stream_url || data.streamUrl) : sourceUrl;
+      if (!res.ok && data?.error) {
+        throw new Error(data.error || 'Could not get download URL');
+      }
+
+      await showDownloadStartingNotification(fileName, id).catch(() => {});
+
+      const dlRes = await fetch(finalUrl);
+      if (!dlRes.ok) throw new Error(`Download failed (${dlRes.status})`);
+      const total = Number(dlRes.headers.get('content-length') || 0);
+      const reader = dlRes.body?.getReader();
+      if (!reader) {
+        const a = document.createElement('a');
+        a.href = finalUrl; a.download = fileName; a.rel = 'noopener';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setDownloadProgress(prev => ({ ...prev, [id]: 100 }));
+        await showDownloadCompleteNotification(fileName, id).catch(() => {});
+        return;
+      }
+      const chunks: BlobPart[] = [];
+      let received = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          received += value.length;
+          if (total > 0) {
+            const pct = Math.min(99, Math.round((received / total) * 100));
+            setDownloadProgress(prev => ({ ...prev, [id]: pct }));
+            if (pct % 10 === 0) updateDownloadProgressNotification(id, fileName, pct).catch(() => {});
+          }
+        }
+      }
+      const blob = new Blob(chunks, { type: dlRes.headers.get('content-type') || 'video/mp4' });
+      const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = finalUrl;
-      a.target = '_blank';
-      a.rel = 'noopener';
-      a.download = `${(movie.title || 'movie').replace(/[^a-z0-9]/gi, '_')}.mp4`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-    } catch {
-      window.open(sourceUrl, '_blank');
+      a.href = blobUrl; a.download = fileName;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+      setDownloadProgress(prev => ({ ...prev, [id]: 100 }));
+      await showDownloadCompleteNotification(fileName, id).catch(() => {});
+      showSuccess('Download completed.');
+    } catch (err: any) {
+      console.error('Download failed:', err);
+      try {
+        // Fallback: open signed/source URL directly (works even when CORS blocks fetch progress)
+        const { auth } = await import('../lib/firebase');
+        const token = await auth.currentUser?.getIdToken?.();
+        const headers: Record<string, string> = {};
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const res = await fetch(`${mediaApi.API_BASE_URL}/api/cinema/stream-url?${new URLSearchParams({ url: sourceUrl }).toString()}`, { headers });
+        const data = await res.json().catch(() => ({} as any));
+        const finalUrl = (res.ok && (data.stream_url || data.streamUrl)) ? (data.stream_url || data.streamUrl) : sourceUrl;
+        if (finalUrl) {
+          const a = document.createElement('a');
+          a.href = finalUrl; a.target = '_blank'; a.rel = 'noopener'; a.download = fileName;
+          document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          showError('Direct download started in browser (progress unavailable due to browser/CORS).');
+          return;
+        }
+      } catch {}
+      try { const { showDownloadFailedNotification } = await import('../lib/downloadNotification'); await showDownloadFailedNotification(fileName, id); } catch {}
+      showError(err?.message || 'Download failed. Please try again.');
+    } finally {
+      setTimeout(() => {
+        setDownloadingIds(prev => { const n = { ...prev }; delete n[id]; return n; });
+        setDownloadProgress(prev => { const n = { ...prev }; delete n[id]; return n; });
+      }, 1500);
     }
   };
 
@@ -2119,9 +2185,10 @@ const MovieDownloader: React.FC = () => {
                                 <button onClick={() => handleWatchInPublicRoom(libMatch)} disabled={creatingRoom} className="px-4 py-2.5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] disabled:opacity-60 text-white text-xs font-black border border-white/15 flex items-center gap-2 uppercase tracking-wide transition-all active:scale-[0.98] cursor-pointer">
                                   {creatingRoom ? <Loader2 className="w-3 h-3 animate-spin" /> : <Users className="w-3 h-3" />} Watch with Friends
                                 </button>
-                                <button onClick={() => handleDownloadLibraryMovie(libMatch)} className="px-4 py-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-white/90 text-xs font-black border border-white/10 flex items-center gap-2 uppercase tracking-wide transition-all active:scale-[0.98] cursor-pointer">
-                                  <Download className="w-3 h-3" /> Download
-                                </button>
+                                {(() => { const did = String(libMatch?.id || libMatch?._id || ''); const active = !!downloadingIds[did]; const pct = downloadProgress[did] ?? 0; return (
+                                <button onClick={() => handleDownloadLibraryMovie(libMatch)} disabled={active} className="px-4 py-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-70 text-white/90 text-xs font-black border border-white/10 flex items-center gap-2 uppercase tracking-wide transition-all active:scale-[0.98] cursor-pointer min-w-[140px] justify-center">
+                                  {active ? <><Loader2 className="w-3 h-3 animate-spin" /> {pct > 0 ? `Downloading ${pct}%` : 'Downloading...'}</> : <><Download className="w-3 h-3" /> Download</>}
+                                </button> ); })()}
                                 {(user?.isAdmin || user?.isMovieManager) && (
                                   <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-black border border-emerald-500/30 uppercase">Uploaded</span>
                                 )}
@@ -2368,9 +2435,10 @@ const MovieDownloader: React.FC = () => {
                                         {creatingRoom ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />} Watch with Friends
                                       </button>
                                     </div>
-                                    <button onClick={() => handleDownloadLibraryMovie(libMatch)} className="w-full py-3.5 bg-white/5 hover:bg-white/10 text-white/90 rounded-xl font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 border border-white/10 transition-all cursor-pointer active:scale-95">
-                                      <Download className="w-4 h-4" /> Download
-                                    </button>
+                                    {(() => { const did = String(libMatch?.id || libMatch?._id || ''); const active = !!downloadingIds[did]; const pct = downloadProgress[did] ?? 0; return (
+                                    <button onClick={() => handleDownloadLibraryMovie(libMatch)} disabled={active} className="w-full py-3.5 bg-white/5 hover:bg-white/10 disabled:opacity-70 text-white/90 rounded-xl font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 border border-white/10 transition-all cursor-pointer active:scale-95">
+                                      {active ? <><Loader2 className="w-4 h-4 animate-spin" /> {pct > 0 ? `Downloading ${pct}%` : 'Downloading...'}</> : <><Download className="w-4 h-4" /> Download</>}
+                                    </button> ); })()}
                                   </div>
                                 );
                               }
@@ -3540,6 +3608,8 @@ const SkeletonDiscovery = () => (
 );
 
 export default MovieDownloader;
+
+
 
 
 
