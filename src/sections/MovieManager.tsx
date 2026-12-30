@@ -128,7 +128,7 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Delete this movie from the library?')) return;
+    if (!window.confirm('Delete this movie from the library? This will also try to remove its files from storage.')) return;
     try {
       const res = await fetch(`${API_BASE_URL}/api/cinema/movie-library/${id}`, { method: 'DELETE', headers: await tokenHeaders() });
       const data = await res.json().catch(() => ({}));
@@ -306,4 +306,5 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
     </div>
   );
 }
+
 

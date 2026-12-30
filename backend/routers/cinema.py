@@ -1990,18 +1990,26 @@ async def delete_movie_library_item(item_id: str, user: dict = Depends(get_curre
         raise HTTPException(status_code=404, detail="Movie not found")
     data = doc.to_dict() or {}
 
-    # Best-effort delete associated R2 objects
+    # Best-effort delete associated R2 objects (bucket-aware)
     try:
         for url in [data.get("video_url"), data.get("poster_url")]:
-            if url and is_r2_url(url):
-                key = extract_r2_key(url)
-                if key:
-                    if settings.R2_BUCKET_MOVIES and key.startswith(f"{settings.R2_BUCKET_MOVIES}/"):
-                        key = key[len(settings.R2_BUCKET_MOVIES) + 1:]
-                    if settings.R2_BUCKET_ASSETS and key.startswith(f"{settings.R2_BUCKET_ASSETS}/"):
-                        key = key[len(settings.R2_BUCKET_ASSETS) + 1:]
-                    delete_object(settings.R2_BUCKET_MOVIES, key)
-                    delete_object(settings.R2_BUCKET_ASSETS, key)
+            if not (url and is_r2_url(url)):
+                continue
+            key = extract_r2_key(url)
+            if not key:
+                continue
+            buckets = []
+            if settings.R2_BUCKET_MOVIES and ("/movies/" in (url or "") or key.startswith("movies/")):
+                buckets.append(settings.R2_BUCKET_MOVIES)
+            if settings.R2_BUCKET_ASSETS and ("/assets/" in (url or "") or "posters" in key or "covers" in key):
+                buckets.append(settings.R2_BUCKET_ASSETS)
+            if not buckets:
+                buckets = [b for b in [settings.R2_BUCKET_MOVIES, settings.R2_BUCKET_ASSETS] if b]
+            for bucket in buckets:
+                try:
+                    delete_object(bucket, key)
+                except Exception as de:
+                    print(f"Movie library R2 delete warning ({bucket}/{key}): {de}")
     except Exception as e:
         print(f"Movie library R2 delete warning: {e}")
 
