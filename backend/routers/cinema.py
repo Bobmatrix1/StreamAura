@@ -79,7 +79,8 @@ def is_valid_r2_key(key: str) -> bool:
         return False
     if ".." in key or key.startswith("/") or "//" in key:
         return False
-    return bool(_re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9._-]+)+", key))
+    # Allow safe foldered keys and legacy root-level object names (e.g. large_xxx.mp4).
+    return bool(_re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9._-]+)*", key))
 
 def is_r2_url(url: str) -> bool:
     """Only URLs on configured R2 CDN bases are trusted as R2 objects."""
