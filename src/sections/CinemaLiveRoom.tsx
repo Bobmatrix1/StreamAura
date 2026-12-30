@@ -111,6 +111,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   const [scrubTime, setScrubTime] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [controlsLocked, setControlsLocked] = useState(false);
+  const [isPlayingLocal, setIsPlayingLocal] = useState(false);
   const [isLandscapeViewport, setIsLandscapeViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth > window.innerHeight : false
   );
@@ -382,10 +383,12 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
     isProgrammaticUpdateRef.current = true;
 
     // 1. Sync Status (Play / Pause)
-    if (roomState.status === 'playing' && video.paused) {
-      video.play().catch(() => {});
-    } else if (roomState.status === 'paused' && !video.paused) {
-      video.pause();
+    if (roomState.status === 'playing') {
+      setIsPlayingLocal(true);
+      if (video.paused) video.play().catch(() => {});
+    } else if (roomState.status === 'paused') {
+      setIsPlayingLocal(false);
+      if (!video.paused) video.pause();
     }
 
     // 2. Anti-drift synchronization (Seek if drift exceeds 1.5 seconds)
@@ -449,9 +452,11 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
     isProgrammaticUpdateRef.current = true;
     if (shouldPlay) {
       video.play().catch(() => {});
+      setIsPlayingLocal(true);
       syncPlayback('play', video.currentTime);
     } else {
       video.pause();
+      setIsPlayingLocal(false);
       syncPlayback('pause', video.currentTime);
     }
     setTimeout(() => { isProgrammaticUpdateRef.current = false; }, 350);
@@ -513,12 +518,16 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   const handleNativePlay = () => {
     if (isProgrammaticUpdateRef.current) return;
     if (canControl && videoRef.current) {
+      setIsPlayingLocal(true);
       syncPlayback('play', videoRef.current.currentTime);
     } else if (!canControl && videoRef.current) {
       // Non-hosts cannot start playback if host is paused
       if (roomState?.status !== 'playing') {
         videoRef.current.pause();
+        setIsPlayingLocal(false);
         toast.info("Screening is controlled by the host. Waiting for host to play.");
+      } else {
+        setIsPlayingLocal(true);
       }
     }
   };
@@ -526,6 +535,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   const handleNativePause = () => {
     if (isProgrammaticUpdateRef.current) return;
     if (canControl && videoRef.current) {
+      setIsPlayingLocal(false);
       syncPlayback('pause', videoRef.current.currentTime);
     } else if (!canControl && videoRef.current) {
       // Non-hosts cannot pause playback if host is actively playing
@@ -1632,28 +1642,28 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                    <div className="flex items-center justify-center gap-10 sm:gap-16 pointer-events-auto">
                      <button
                        onClick={() => canControl && handleSkipTime(-10)}
-                       className={`h-14 w-14 sm:h-16 sm:w-16 rounded-full text-white/90 hover:bg-white/10 transition-colors inline-flex flex-col items-center justify-center ${!canControl ? 'opacity-40 cursor-default' : ''}`}
+                       className={`relative h-14 w-14 sm:h-16 sm:w-16 rounded-full text-white/90 hover:bg-white/10 transition-colors inline-flex items-center justify-center ${!canControl ? 'opacity-40 cursor-default' : ''}`}
                        title="Rewind 10 seconds"
                      >
                        <RotateCcw className="w-8 h-8 sm:w-9 sm:h-9" />
-                       <span className="text-[10px] leading-none mt-0.5 font-semibold">10</span>
+                       <span className="absolute text-[10px] sm:text-[11px] font-bold leading-none">10</span>
                      </button>
 
                      <button
                        onClick={() => canControl ? handleHostPlayPause() : undefined}
                        className={`w-16 h-16 sm:w-20 sm:h-20 shrink-0 aspect-square rounded-full bg-white/95 text-black hover:scale-105 inline-flex items-center justify-center shadow-2xl transition-transform active:scale-95 ${!canControl ? 'opacity-80' : ''}`}
-                       title={roomState?.status === 'playing' ? 'Pause' : 'Play'}
+                       title={isPlayingLocal ? 'Pause' : 'Play'}
                      >
-                       {roomState?.status === 'playing' ? <Pause className="w-7 h-7 sm:w-8 sm:h-8 fill-current" /> : <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-1" />}
+                       {isPlayingLocal ? <Pause className="w-7 h-7 sm:w-8 sm:h-8 fill-current" /> : <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-1" />}
                      </button>
 
                      <button
                        onClick={() => canControl && handleSkipTime(10)}
-                       className={`h-14 w-14 sm:h-16 sm:w-16 rounded-full text-white/90 hover:bg-white/10 transition-colors inline-flex flex-col items-center justify-center ${!canControl ? 'opacity-40 cursor-default' : ''}`}
+                       className={`relative h-14 w-14 sm:h-16 sm:w-16 rounded-full text-white/90 hover:bg-white/10 transition-colors inline-flex items-center justify-center ${!canControl ? 'opacity-40 cursor-default' : ''}`}
                        title="Forward 10 seconds"
                      >
                        <RotateCw className="w-8 h-8 sm:w-9 sm:h-9" />
-                       <span className="text-[10px] leading-none mt-0.5 font-semibold">10</span>
+                       <span className="absolute text-[10px] sm:text-[11px] font-bold leading-none">10</span>
                      </button>
                    </div>
                  </div>
@@ -1885,9 +1895,9 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                              <button
                                onClick={() => handleHostPlayPause()}
                                className="w-11 h-11 shrink-0 aspect-square rounded-full bg-primary hover:bg-primary/90 text-white inline-flex items-center justify-center shadow-lg shadow-primary/30 transition-transform active:scale-95"
-                               title={roomState?.status === 'playing' ? 'Pause Theater' : 'Play Theater'}
+                               title={isPlayingLocal ? 'Pause Theater' : 'Play Theater'}
                              >
-                                {roomState?.status === 'playing' ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+                                {isPlayingLocal ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
                              </button>
                            ) : (
                              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10 shrink-0">
@@ -1901,22 +1911,22 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                            {canControl && (
                              <button
                                onClick={() => handleSkipTime(-10)}
-                               className="h-11 w-10 shrink-0 rounded-xl text-white/75 hover:text-white hover:bg-white/10 transition-colors inline-flex flex-col items-center justify-center border border-white/10 bg-white/5"
+                               className="relative h-11 w-10 shrink-0 rounded-xl text-white/75 hover:text-white hover:bg-white/10 transition-colors inline-flex items-center justify-center border border-white/10 bg-white/5"
                                title="Rewind 10 seconds"
                              >
-                                <RotateCcw className="w-4 h-4" />
-                                <span className="text-[9px] leading-none mt-0.5 font-semibold">10</span>
+                                <RotateCcw className="w-5 h-5" />
+                                <span className="absolute text-[8px] font-bold leading-none">10</span>
                              </button>
                            )}
 
                            {canControl && (
                              <button
                                onClick={() => handleSkipTime(10)}
-                               className="h-11 w-10 shrink-0 rounded-xl text-white/75 hover:text-white hover:bg-white/10 transition-colors inline-flex flex-col items-center justify-center border border-white/10 bg-white/5"
+                               className="relative h-11 w-10 shrink-0 rounded-xl text-white/75 hover:text-white hover:bg-white/10 transition-colors inline-flex items-center justify-center border border-white/10 bg-white/5"
                                title="Forward 10 seconds"
                              >
-                                <RotateCw className="w-4 h-4" />
-                                <span className="text-[9px] leading-none mt-0.5 font-semibold">10</span>
+                                <RotateCw className="w-5 h-5" />
+                                <span className="absolute text-[8px] font-bold leading-none">10</span>
                              </button>
                            )}
                          </div>
@@ -2163,3 +2173,4 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
     </div>
   );
 };
+

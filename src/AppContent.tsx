@@ -572,6 +572,11 @@ export const AppContent: React.FC = () => {
 
   return (
     <>
+      {maintenance.enabled && isAdmin && (
+        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[200] px-4 py-2 rounded-full bg-amber-500 text-black text-xs font-black shadow-lg border border-amber-300">
+          Maintenance mode is ON (users are seeing the maintenance screen)
+        </div>
+      )}
       <Layout 
         activeTab={activeView} 
         onTabChange={handleTabChange}
