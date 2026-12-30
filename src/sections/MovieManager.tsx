@@ -113,8 +113,9 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
           body: JSON.stringify({ title: payload.title, description: payload.description, year: payload.year, genre: payload.genre, rating: payload.rating, poster_url: posterUrl, video_url: videoUrl, content_type: 'movie' }),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error((data as any).detail || 'Upload failed');
-        showSuccess(`"${payload.title}" uploaded to library.`);
+        if (!res.ok) throw new Error((data as any).detail || (data as any).error || `Failed to save movie (${res.status})`);
+        showSuccess(`"${payload.title}" saved to Movie Library. Open Movie Library tab to see it.`);
+        setTab('library');
         loadItems();
       } catch (e: any) {
         if (String(e?.message || '').toLowerCase().includes('cancel')) {

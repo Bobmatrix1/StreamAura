@@ -327,8 +327,8 @@ const MovieDownloader: React.FC = () => {
           body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error((data as any).detail || 'Upload failed');
-        showSuccess('Movie uploaded to Aura Library');
+        if (!res.ok) throw new Error((data as any).detail || (data as any).error || `Failed to save movie (${res.status})`);
+        showSuccess('Movie saved to Aura Library. It should now appear as available.');
         try {
           const r = await fetch(`${mediaApi.API_BASE_URL}/api/cinema/movie-library`);
           const d = await r.json();
