@@ -365,9 +365,22 @@ const MovieDownloader: React.FC = () => {
     }) || null;
   };
 
-  const handleWatchSolo = (movie: any) => {
+  const handleWatchSolo = async (movie: any) => {
     setLibraryActionMovie(null);
-    setSoloPlayerMovie(movie);
+    const sourceUrl = movie.video_url || movie.movie_file || movie.streamUrl;
+    if (!sourceUrl) return showError('No playable video URL found for this movie.');
+    try {
+      const { auth } = await import('../lib/firebase');
+      const token = await auth.currentUser?.getIdToken?.();
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`${mediaApi.API_BASE_URL}/api/cinema/stream-url?${new URLSearchParams({ url: sourceUrl }).toString()}`, { headers });
+      const data = await res.json().catch(() => ({} as any));
+      const finalUrl = (res.ok && (data.stream_url || data.streamUrl)) ? (data.stream_url || data.streamUrl) : sourceUrl;
+      setSoloPlayerMovie({ ...movie, __playUrl: finalUrl });
+    } catch {
+      setSoloPlayerMovie({ ...movie, __playUrl: sourceUrl });
+    }
   };
 
   const handleDownloadLibraryMovie = async (movie: any) => {
@@ -2336,40 +2349,59 @@ const MovieDownloader: React.FC = () => {
                           </div>
                         ) : (
                           <div className="space-y-4">
-                            {(selectedMovie.mediaType === 'movie' || selectedEpisode !== null) && (
-                              <>
-                                <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex gap-3 items-center">
-                                  <ShieldAlert className="text-amber-400 w-5 h-5 flex-shrink-0" />
-                                  <p className="text-xs text-amber-200 font-medium leading-relaxed">
-                                    {selectedMovie.mediaType === 'series' 
-                                      ? `Episode ${selectedEpisode} of Season ${selectedSeason} is not available on StreamAura yet.` 
-                                      : "This movie is not available on StreamAura yet."} 
-                                    Pre-order now and we’ll notify you when it’s ready.
-                                  </p>
-                                </div>
-                                {findAuraLibraryMatch(selectedMovie) ? (
-                                  <div className="w-full py-4 px-4 bg-emerald-500/10 border border-emerald-500/25 text-emerald-200 rounded-2xl flex items-center justify-center gap-2.5 shadow-lg shadow-emerald-500/5 select-none">
-                                    <span className="w-7 h-7 rounded-full bg-emerald-500/20 flex items-center justify-center shrink-0">
-                                      <Check className="w-4 h-4 text-emerald-300" />
-                                    </span>
-                                    <span className="text-sm font-semibold tracking-tight">This movie is available to watch now.</span>
+                            {(selectedMovie.mediaType === 'movie' || selectedEpisode !== null) && (() => {
+                              const libMatch = findAuraLibraryMatch(selectedMovie);
+                              if (libMatch) {
+                                return (
+                                  <div className="space-y-3">
+                                    <div className="w-full py-4 px-4 bg-emerald-500/10 border border-emerald-500/25 text-emerald-200 rounded-2xl flex items-center justify-center gap-2.5 shadow-lg shadow-emerald-500/5 select-none">
+                                      <span className="w-7 h-7 rounded-full bg-emerald-500/20 flex items-center justify-center shrink-0">
+                                        <Check className="w-4 h-4 text-emerald-300" />
+                                      </span>
+                                      <span className="text-sm font-semibold tracking-tight">This movie is available to watch now.</span>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                      <button onClick={() => handleWatchSolo(libMatch)} className="py-3.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white rounded-xl font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 shadow-lg shadow-cyan-600/20 transition-all cursor-pointer active:scale-95">
+                                        <Play fill="currentColor" className="w-4 h-4" /> Watch Now
+                                      </button>
+                                      <button onClick={() => handleWatchInPublicRoom(libMatch)} disabled={creatingRoom} className="py-3.5 bg-white/10 hover:bg-white/15 disabled:opacity-60 text-white rounded-xl font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 border border-white/15 transition-all cursor-pointer active:scale-95">
+                                        {creatingRoom ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />} Watch with Friends
+                                      </button>
+                                    </div>
+                                    <button onClick={() => handleDownloadLibraryMovie(libMatch)} className="w-full py-3.5 bg-white/5 hover:bg-white/10 text-white/90 rounded-xl font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 border border-white/10 transition-all cursor-pointer active:scale-95">
+                                      <Download className="w-4 h-4" /> Download
+                                    </button>
                                   </div>
-                                ) : (preorderedMovieIds.has(String(selectedMovie.id)) || preOrderSuccess ? (
-                                  <div className="w-full py-4 bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-black uppercase tracking-wider text-xs rounded-2xl flex items-center justify-center gap-2 shadow-xl shadow-emerald-500/10 select-none">
-                                    <Check className="w-4 h-4 text-emerald-400" />
-                                    <span>Pre-Ordered — Queued for Upload</span>
+                                );
+                              }
+                              return (
+                                <>
+                                  <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex gap-3 items-center">
+                                    <ShieldAlert className="text-amber-400 w-5 h-5 flex-shrink-0" />
+                                    <p className="text-xs text-amber-200 font-medium leading-relaxed">
+                                      {selectedMovie.mediaType === 'series'
+                                        ? `Episode ${selectedEpisode} of Season ${selectedSeason} is not available on StreamAura yet.`
+                                        : "This movie is not available on StreamAura yet."} 
+                                      {' '}Pre-order now and we’ll notify you when it’s ready.
+                                    </p>
                                   </div>
-                                ) : (
-                                  <button 
-                                    onClick={handlePreOrder} 
-                                    className="w-full py-4 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-black font-black uppercase tracking-wider text-xs rounded-2xl shadow-xl shadow-amber-500/20 flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95"
-                                  >
-                                    <Play className="w-4 h-4" />
-                                    <span>{selectedMovie.mediaType === 'series' ? 'Pre-Order Episode' : 'Pre-Order Movie'}</span>
-                                  </button>
-                                ))}
-                              </>
-                            )}
+                                  {(preorderedMovieIds.has(String(selectedMovie.id)) || preOrderSuccess ? (
+                                    <div className="w-full py-4 bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-black uppercase tracking-wider text-xs rounded-2xl flex items-center justify-center gap-2 shadow-xl shadow-emerald-500/10 select-none">
+                                      <Check className="w-4 h-4 text-emerald-400" />
+                                      <span>Pre-Ordered - Queued for Upload</span>
+                                    </div>
+                                  ) : (
+                                    <button 
+                                      onClick={handlePreOrder} 
+                                      className="w-full py-4 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-black font-black uppercase tracking-wider text-xs rounded-2xl shadow-xl shadow-amber-500/20 flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95"
+                                    >
+                                      <Play className="w-4 h-4" />
+                                      <span>{selectedMovie.mediaType === 'series' ? 'Pre-Order Episode' : 'Pre-Order Movie'}</span>
+                                    </button>
+                                  ))}
+                                </>
+                              );
+                            })()}
                             {selectedMovie.mediaType === 'series' && !selectedSeason && (
                               <div className="text-center py-6 border border-dashed border-white/10 rounded-2xl bg-white/[0.02]">
                                 <p className="text-xs font-bold text-white/50 uppercase tracking-wider">Select a season and episode to check streaming status</p>
@@ -3103,7 +3135,7 @@ const MovieDownloader: React.FC = () => {
                 <button onClick={() => setSoloPlayerMovie(null)} className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center border border-white/10"><X className="w-5 h-5" /></button>
               </div>
               <div className="flex-1 bg-black flex items-center justify-center">
-                <video src={soloPlayerMovie.video_url || soloPlayerMovie.movie_file} controls autoPlay className="w-full h-full max-h-full" poster={soloPlayerMovie.poster_url || soloPlayerMovie.thumbnail || ''} />
+                <video src={soloPlayerMovie.__playUrl || soloPlayerMovie.video_url || soloPlayerMovie.movie_file} controls autoPlay className="w-full h-full max-h-full" poster={soloPlayerMovie.poster_url || soloPlayerMovie.thumbnail || ''} onError={() => { showError('This video file could not be loaded. The uploaded file may be missing or inaccessible.'); }} />
               </div>
             </div>
           )}
@@ -3508,6 +3540,8 @@ const SkeletonDiscovery = () => (
 );
 
 export default MovieDownloader;
+
+
 
 
 

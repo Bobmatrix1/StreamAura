@@ -877,9 +877,18 @@ async def create_cinema_room(request: RoomCreateRequest, user: dict = Depends(ge
             return
         if is_r2_url(value):
             key = extract_r2_key(value)
-            if not key or not check_is_admin(user):
-                if not key or not key.startswith(f"{uid}/"):
-                    raise HTTPException(status_code=403, detail=f"{field} must be an object uploaded by the room host")
+            if not key:
+                raise HTTPException(status_code=400, detail=f"Invalid {field} URL")
+            if check_is_admin(user) or key.startswith(f"{uid}/"):
+                return
+            # Allow approved catalog/library assets (admin-uploaded) for normal users.
+            try:
+                lib = db.collection("movie_library").where("video_url", "==", value).limit(1).get()
+                if lib:
+                    return
+            except Exception:
+                pass
+            raise HTTPException(status_code=403, detail=f"{field} must be an approved StreamAura library URL or an object you uploaded")
         elif not allow_external:
             raise HTTPException(status_code=400, detail=f"{field} must be a valid R2 URL")
 
