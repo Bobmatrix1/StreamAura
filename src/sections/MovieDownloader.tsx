@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { SoloVideoPlayer } from '@/components/SoloVideoPlayer';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Film, 
@@ -3203,17 +3204,14 @@ const MovieDownloader: React.FC = () => {
       {typeof document !== 'undefined' && createPortal(
         <AnimatePresence>
           {soloPlayerMovie && (
-            <div className="fixed inset-0 w-screen h-screen bg-black z-[100000] flex flex-col">
-              <div className="flex items-center justify-between gap-3 px-4 py-3 bg-black/80 border-b border-white/10">
-                <div className="min-w-0">
-                  <p className="text-[9px] font-black uppercase tracking-widest text-cyan-400">StreamAura Player</p>
-                  <h3 className="text-sm font-bold text-white truncate">{soloPlayerMovie.title}</h3>
-                </div>
-                <button onClick={() => setSoloPlayerMovie(null)} className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center border border-white/10"><X className="w-5 h-5" /></button>
-              </div>
-              <div className="flex-1 bg-black flex items-center justify-center">
-                <video src={soloPlayerMovie.__playUrl || soloPlayerMovie.video_url || soloPlayerMovie.movie_file} controls autoPlay className="w-full h-full max-h-full" poster={soloPlayerMovie.poster_url || soloPlayerMovie.thumbnail || ''} onError={() => { showError('This video file could not be loaded. The uploaded file may be missing or inaccessible.'); }} />
-              </div>
+            <div className="fixed inset-0 w-screen h-screen bg-black z-[100000]">
+              <SoloVideoPlayer
+                src={soloPlayerMovie.__playUrl || soloPlayerMovie.video_url || soloPlayerMovie.movie_file}
+                poster={soloPlayerMovie.poster_url || soloPlayerMovie.thumbnail || ''}
+                title={soloPlayerMovie.title}
+                autoPlay
+                onClose={() => setSoloPlayerMovie(null)}
+              />
             </div>
           )}
         </AnimatePresence>,
