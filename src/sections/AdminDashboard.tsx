@@ -178,6 +178,7 @@ const AdminDashboard: React.FC = () => {
   const [maintenanceEnabled, setMaintenanceEnabled] = useState(false);
   const [maintenanceMessage, setMaintenanceMessage] = useState('');
   const [isSavingMaintenance, setIsSavingMaintenance] = useState(false);
+  const [isSyncingClaims, setIsSyncingClaims] = useState(false);
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [isUsersCollapsed, setIsUsersCollapsed] = useState(true);
@@ -511,6 +512,26 @@ const AdminDashboard: React.FC = () => {
       showError(err.message || 'Failed to update maintenance mode');
     } finally {
       setIsSavingMaintenance(false);
+    }
+  };
+
+  const handleSyncRoleClaims = async () => {
+    setIsSyncingClaims(true);
+    try {
+      const { auth } = await import('../lib/firebase');
+      const token = await auth.currentUser?.getIdToken();
+      const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/sync-role-claims`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((data as any).detail || (data as any).error || 'Failed to sync role claims');
+      showSuccess(`Role claims synced${data.updated ? ` for ${data.updated} users` : ''}. Admins/managers should sign out and sign in again.`);
+    } catch (err: any) {
+      console.error('Failed to sync role claims:', err);
+      showError(err.message || 'Failed to sync role claims');
+    } finally {
+      setIsSyncingClaims(false);
     }
   };
 
@@ -3989,6 +4010,21 @@ const AdminDashboard: React.FC = () => {
                     <p className="text-[10px] text-muted-foreground">
                       Admin accounts can still access the dashboard while maintenance is ON.
                     </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-white/5 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-black text-white uppercase tracking-wider">Role Claims Sync</h3>
+                      <p className="text-[11px] text-muted-foreground mt-1">Use this after changing admin/vendor/movie-manager roles so permissions work with the new read-saving rules.</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isSyncingClaims}
+                      onClick={handleSyncRoleClaims}
+                      className="px-4 py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-500 text-white font-black text-xs uppercase tracking-wider disabled:opacity-50"
+                    >
+                      {isSyncingClaims ? 'Syncing...' : 'Sync Role Claims'}
+                    </button>
                   </div>
 
                   {/* Push Settings & Publish Button */}
