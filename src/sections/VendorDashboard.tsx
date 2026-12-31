@@ -311,6 +311,12 @@ export const VendorDashboard: React.FC = () => {
   
   // Tab states: 'dashboard' | 'orders' | 'products' | 'brand' | 'transactions' | 'payout'
   const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'orders' | 'products' | 'brand' | 'transactions' | 'payout'>('dashboard');
+  const [ordersLimitCount, setOrdersLimitCount] = useState(20);
+  const [productsLimitCount, setProductsLimitCount] = useState(30);
+  const [txLimitCount, setTxLimitCount] = useState(20);
+  const [hasMoreOrders, setHasMoreOrders] = useState(false);
+  const [hasMoreProducts, setHasMoreProducts] = useState(false);
+  const [hasMoreTx, setHasMoreTx] = useState(false);
 
   // Vendor filter states for admin view
   const [selectedVendorFilter, setSelectedVendorFilter] = useState<string>('all');
@@ -665,14 +671,16 @@ export const VendorDashboard: React.FC = () => {
 
     // 2. Load vendor products only when relevant tab is active (read-cost control)
     const qProd = isUserAdmin
-      ? query(collection(db, 'products'), limit(50))
-      : query(collection(db, 'products'), where('vendorId', '==', user.uid), limit(50));
+      ? query(collection(db, 'products'), limit(productsLimitCount + 1))
+      : query(collection(db, 'products'), where('vendorId', '==', user.uid), limit(productsLimitCount + 1));
 
     const loadProducts = async () => {
       if (!['dashboard','products','orders'].includes(activeSubTab)) { setIsLoading(false); return; }
       try {
         const snap = await getDocs(qProd);
-        const prods = snap.docs.map(doc => {
+        const docs = snap.docs.slice(0, productsLimitCount);
+        setHasMoreProducts(snap.docs.length > productsLimitCount);
+        const prods = docs.map(doc => {
           const data = doc.data();
           const isInStock = data.inStock ?? (data.available !== false && data.stockStatus !== 'out_of_stock');
           return {
@@ -706,11 +714,11 @@ export const VendorDashboard: React.FC = () => {
     let qSales: any;
 
     if (isUserAdmin && selectedVendorFilter === 'all') {
-      qPay = query(collection(db, 'withdrawals'), where('type', '==', 'vendor'), limit(30));
-      qSales = query(collection(db, 'transactions'), where('type', '==', 'vendor_earning'), limit(30));
+      qPay = query(collection(db, 'withdrawals'), where('type', '==', 'vendor'), limit(txLimitCount + 1));
+      qSales = query(collection(db, 'transactions'), where('type', '==', 'vendor_earning'), limit(txLimitCount + 1));
     } else if (targetVendorId) {
-      qPay = query(collection(db, 'withdrawals'), where('user_uid', '==', targetVendorId), where('type', '==', 'vendor'), limit(30));
-      qSales = query(collection(db, 'transactions'), where('user_uid', '==', targetVendorId), where('type', '==', 'vendor_earning'), limit(30));
+      qPay = query(collection(db, 'withdrawals'), where('user_uid', '==', targetVendorId), where('type', '==', 'vendor'), limit(txLimitCount + 1));
+      qSales = query(collection(db, 'transactions'), where('user_uid', '==', targetVendorId), where('type', '==', 'vendor_earning'), limit(txLimitCount + 1));
     }
 
     let localPayouts: any[] = [];
@@ -766,14 +774,18 @@ export const VendorDashboard: React.FC = () => {
     const loadPayoutsAndSales = async () => {
       if (!['dashboard','transactions','payout'].includes(activeSubTab)) return;
       try {
+        let more = false;
         if (qPay) {
           const snap = await getDocs(qPay);
-          localPayouts = snap.docs.map((d: any) => ({ ...(d.data() as any), id: d.id }));
+          more = more || snap.docs.length > txLimitCount;
+          localPayouts = snap.docs.slice(0, txLimitCount).map((d: any) => ({ ...(d.data() as any), id: d.id }));
         }
         if (qSales) {
           const snap = await getDocs(qSales);
-          localSales = snap.docs.map((d: any) => ({ ...(d.data() as any), id: d.id }));
+          more = more || snap.docs.length > txLimitCount;
+          localSales = snap.docs.slice(0, txLimitCount).map((d: any) => ({ ...(d.data() as any), id: d.id }));
         }
+        setHasMoreTx(more);
         mergeAndSort();
       } catch (err) {
         console.error('Failed to load payouts/sales:', err);
@@ -806,45 +818,53 @@ export const VendorDashboard: React.FC = () => {
       }
     });
 
-    // 5. Load vendor orders in real-time only when orders/dashboard tab is active
+    // 5. Load vendor orders only when orders/dashboard tab is active (manual refresh/load-more)
     const qOrders = isUserAdmin
-      ? query(collection(db, 'orders'), limit(50))
-      : query(collection(db, 'orders'), where('vendorId', '==', user.uid), limit(50));
+      ? query(collection(db, 'orders'), limit(ordersLimitCount + 1))
+      : query(collection(db, 'orders'), where('vendorId', '==', user.uid), limit(ordersLimitCount + 1));
 
-    const unsubOrders = (['dashboard','orders'].includes(activeSubTab)) ? onSnapshot(qOrders, (snap) => {
-      const ords = snap.docs.map(doc => {
-        const data = doc.data();
-        return {
-          id: doc.id,
-          orderNumber: data.orderNumber || doc.id.substring(0, 8).toUpperCase(),
-          userId: data.userId || '',
-          userName: data.userName || data.customerName || 'Customer',
-          userEmail: data.userEmail || '',
-          userPhone: data.userPhone || data.customerPhone || '',
-          deliveryAddress: data.deliveryAddress || data.customerAddress || '',
-          items: data.items || [],
-          totalAmount: data.totalAmount ?? (data.total || 0),
-          vendorId: data.vendorId || '',
-          vendorName: data.vendorName || '',
-          status: data.status || 'pending',
-          estimatedDeliveryTime: data.estimatedDeliveryTime,
-          acceptedAt: data.acceptedAt,
-          shippedAt: data.shippedAt,
-          deliveredAt: data.deliveredAt,
-          cancelledAt: data.cancelledAt,
-          rated: data.rated,
-          rating: data.rating,
-          review: data.review,
-          telegramMessageId: data.telegramMessageId,
-          telegramChatId: data.telegramChatId,
-          createdAt: data.createdAt || Date.now()
-        } as Order;
-      });
-      ords.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-      setAllOrders(ords);
-    }, (err) => {
-      console.warn('Orders listener warning:', err);
-    }) : () => {};
+    const loadOrders = async () => {
+      if (!['dashboard','orders'].includes(activeSubTab)) return;
+      try {
+        const snap = await getDocs(qOrders);
+        const docs = snap.docs.slice(0, ordersLimitCount);
+        setHasMoreOrders(snap.docs.length > ordersLimitCount);
+        const ords = docs.map(doc => {
+          const data = doc.data();
+          return {
+            id: doc.id,
+            orderNumber: data.orderNumber || doc.id.substring(0, 8).toUpperCase(),
+            userId: data.userId || '',
+            userName: data.userName || data.customerName || 'Customer',
+            userEmail: data.userEmail || '',
+            userPhone: data.userPhone || data.customerPhone || '',
+            deliveryAddress: data.deliveryAddress || data.customerAddress || '',
+            items: data.items || [],
+            totalAmount: data.totalAmount ?? (data.total || 0),
+            vendorId: data.vendorId || '',
+            vendorName: data.vendorName || '',
+            status: data.status || 'pending',
+            estimatedDeliveryTime: data.estimatedDeliveryTime,
+            acceptedAt: data.acceptedAt,
+            shippedAt: data.shippedAt,
+            deliveredAt: data.deliveredAt,
+            cancelledAt: data.cancelledAt,
+            rated: data.rated,
+            rating: data.rating,
+            review: data.review,
+            telegramMessageId: data.telegramMessageId,
+            telegramChatId: data.telegramChatId,
+            createdAt: data.createdAt || Date.now()
+          } as Order;
+        });
+        ords.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        setAllOrders(ords);
+      } catch (err) {
+        console.warn('Orders load warning:', err);
+      }
+    };
+    loadOrders();
+    const unsubOrders = () => {};
 
     // 6. Listen to Vendor Brand Profile Doc
     let unsubVendorDoc = () => {};
@@ -885,7 +905,7 @@ export const VendorDashboard: React.FC = () => {
       unsubOrders();
       unsubVendorDoc();
     };
-  }, [user?.uid, isUserAdmin, selectedVendorFilter, activeSubTab]);
+  }, [user?.uid, isUserAdmin, selectedVendorFilter, activeSubTab, ordersLimitCount, productsLimitCount, txLimitCount]);
 
   // Order action handlers
   const handleAcceptOrder = async (order: Order) => {
@@ -2602,6 +2622,13 @@ export const VendorDashboard: React.FC = () => {
                     )}
                   </div>
                 )}
+                {hasMoreOrders && !orderSearchQuery && orderStatusFilter === 'all' && (
+                  <div className="mt-6 flex justify-center">
+                    <Button variant="outline" onClick={() => setOrdersLimitCount(c => c + 20)} className="font-black text-xs uppercase tracking-wider">
+                      Load more orders
+                    </Button>
+                  </div>
+                )}
               </div>
             </motion.div>
           )}
@@ -2712,6 +2739,13 @@ export const VendorDashboard: React.FC = () => {
                   </div>
                 )}
               </div>
+              {hasMoreProducts && selectedVendorFilter === 'all' && (
+                <div className="mt-6 flex justify-center">
+                  <Button variant="outline" onClick={() => setProductsLimitCount(c => c + 30)} className="font-black text-xs uppercase tracking-wider">
+                    Load more products
+                  </Button>
+                </div>
+              )}
             </motion.div>
           )}
 
@@ -3942,6 +3976,13 @@ export const VendorDashboard: React.FC = () => {
                         className="text-[10px] font-black uppercase tracking-wider h-8 px-4 border-slate-300 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10"
                       >
                         <ChevronUp className="w-3.5 h-3.5 mr-1" /> Collapse Transactions
+                      </Button>
+                    </div>
+                  )}
+                  {hasMoreTx && (
+                    <div className="text-center pt-2">
+                      <Button type="button" variant="outline" onClick={() => setTxLimitCount(c => c + 20)} className="text-[10px] font-black uppercase tracking-wider h-8 px-4">
+                        Load more transactions
                       </Button>
                     </div>
                   )}
