@@ -320,6 +320,9 @@ const sortProductList = (list: Product[], currentSort: StoreSortOption) => {
   }
 };
 
+let STORE_MODAL_CACHE: { at: number; products: Product[]; partners: Partner[]; vendors: Vendor[] } | null = null;
+const STORE_MODAL_TTL_MS = 5 * 60 * 1000;
+
 export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onClose, onNavigate }) => {
   const { user, openAuthModal } = useAuth();
   const [activeTab, setActiveTab] = useState<'store' | 'cart' | 'checkout'>('store');
@@ -604,7 +607,15 @@ export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onCl
 
     let active = true;
     // Bounded one-time load on modal open instead of three collection-wide live listeners.
-    const loadStoreData = async () => {
+    const loadStoreData = async (force = false) => {
+      if (!force && STORE_MODAL_CACHE && Date.now() - STORE_MODAL_CACHE.at < STORE_MODAL_TTL_MS) {
+        if (!active) return;
+        setProducts(STORE_MODAL_CACHE.products);
+        setPartners(STORE_MODAL_CACHE.partners);
+        setVendors(STORE_MODAL_CACHE.vendors);
+        setProductsLoaded(true);
+        return;
+      }
       try {
         const [productsSnap, partnersSnap, vendorsSnap] = await Promise.all([
           getDocs(query(collection(db, 'products'), limit(50))).catch(() => null),
@@ -612,8 +623,11 @@ export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onCl
           getDocs(query(collection(db, 'vendors'), limit(20))).catch(() => null),
         ]);
         if (!active) return;
+        let nextProducts = STORE_MODAL_CACHE?.products || [];
+        let nextPartners = STORE_MODAL_CACHE?.partners || [];
+        let nextVendors = STORE_MODAL_CACHE?.vendors || [];
         if (productsSnap) {
-          const prods = productsSnap.docs.map(d => {
+          nextProducts = productsSnap.docs.map(d => {
             const data = d.data();
             const isInStock = data.inStock ?? (data.available !== false && data.stockStatus !== 'out_of_stock');
             const stockStatus = data.stockStatus || (isInStock ? 'in_stock' : 'out_of_stock');
@@ -636,12 +650,19 @@ export const CinemaStoreModal: React.FC<CinemaStoreModalProps> = ({ isOpen, onCl
               deliveryTime: data.deliveryTime || undefined
             } as Product;
           });
-          setProducts(prods);
+          setProducts(nextProducts);
         } else {
           toast.error('Failed to load store products');
         }
-        if (partnersSnap) setPartners(partnersSnap.docs.map(d => ({ ...d.data(), id: d.id } as Partner)));
-        if (vendorsSnap) setVendors(vendorsSnap.docs.map(d => ({ ...d.data(), id: d.id } as Vendor)));
+        if (partnersSnap) {
+          nextPartners = partnersSnap.docs.map(d => ({ ...d.data(), id: d.id } as Partner));
+          setPartners(nextPartners);
+        }
+        if (vendorsSnap) {
+          nextVendors = vendorsSnap.docs.map(d => ({ ...d.data(), id: d.id } as Vendor));
+          setVendors(nextVendors);
+        }
+        STORE_MODAL_CACHE = { at: Date.now(), products: nextProducts, partners: nextPartners, vendors: nextVendors };
       } catch (err) {
         console.error('Failed to load store data:', err);
         toast.error('Failed to load store products');

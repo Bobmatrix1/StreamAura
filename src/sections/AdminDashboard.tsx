@@ -786,35 +786,6 @@ const AdminDashboard: React.FC = () => {
   useEffect(() => {
     loadStats();
     loadFinancials();
-
-    const finDocRef = doc(db, 'system_analytics', 'platform_financials');
-    const unsub = onSnapshot(finDocRef, (snap) => {
-      if (snap.exists()) {
-        const d = snap.data();
-        setFinancials(prev => ({
-          success: true,
-          total_burned_auracoins: Number(d.total_burned_auracoins || 0),
-          total_platform_cash_earnings: Number(d.total_platform_cash_earnings || 0),
-          auracoins_breakdown: {
-            burned_from_entry_fees: Number(d.burned_from_entry_fees || 0),
-            burned_from_forfeits: Number(d.burned_from_forfeits || 0),
-            total_in_circulation: prev?.auracoins_breakdown?.total_in_circulation || 0
-          },
-          cash_breakdown: {
-            cinema_tickets: Number(d.cash_from_cinema_tickets || 0),
-            game_entries: Number(d.cash_from_game_entries || 0),
-            game_forfeits: Number(d.cash_from_game_forfeits || 0),
-            vendor_store: Number(d.cash_from_vendor_store || 0),
-            withdrawal_fees: Number(d.cash_from_withdrawal_fees || 0)
-          },
-          recent_events: prev?.recent_events || []
-        }));
-      }
-    }, (err) => {
-      console.warn('Realtime financials subscription failed:', err);
-    });
-
-    return () => unsub();
   }, []);
 
   useEffect(() => {
