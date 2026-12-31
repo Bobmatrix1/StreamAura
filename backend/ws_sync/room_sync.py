@@ -148,7 +148,7 @@ class ConnectionManager:
         self.user_websockets: Dict[str, WebSocket] = {} # uid -> WebSocket
 
     async def connect(self, websocket: WebSocket, room_id: str, uid: str = None):
-        await websocket.accept()
+        # websocket is already accepted by the endpoint (so auth failures can close with codes)
         if room_id not in self.active_connections:
             self.active_connections[room_id] = []
         self.active_connections[room_id].append(websocket)

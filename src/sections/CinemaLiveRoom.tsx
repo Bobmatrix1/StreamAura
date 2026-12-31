@@ -112,6 +112,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [controlsLocked, setControlsLocked] = useState(false);
   const [isPlayingLocal, setIsPlayingLocal] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [isLandscapeViewport, setIsLandscapeViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth > window.innerHeight : false
   );
@@ -385,9 +386,12 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
     // 1. Sync Status (Play / Pause)
     if (roomState.status === 'playing') {
       setIsPlayingLocal(true);
-      if (video.paused) video.play().catch(() => {});
+      if (video.paused) {
+        video.play().then(() => setAutoplayBlocked(false)).catch(() => setAutoplayBlocked(true));
+      }
     } else if (roomState.status === 'paused') {
       setIsPlayingLocal(false);
+      setAutoplayBlocked(false);
       if (!video.paused) video.pause();
     }
 
@@ -414,7 +418,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
         isProgrammaticUpdateRef.current = true;
 
         if (roomState.status === 'playing' && video.paused) {
-          video.play().catch(() => {});
+          video.play().then(() => setAutoplayBlocked(false)).catch(() => setAutoplayBlocked(true));
         }
         if (typeof roomState.movieTime === 'number' && Math.abs(video.currentTime - roomState.movieTime) > 1.5) {
           video.currentTime = roomState.movieTime;
@@ -516,6 +520,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   };
 
   const handleNativePlay = () => {
+    setAutoplayBlocked(false);
     if (isProgrammaticUpdateRef.current) return;
     if (canControl && videoRef.current) {
       setIsPlayingLocal(true);
@@ -1666,6 +1671,23 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                        <span className="absolute text-[10px] sm:text-[11px] font-bold leading-none">10</span>
                      </button>
                    </div>
+                 </div>
+               )}
+
+               {/* Autoplay blocked (mobile/browser policy) */}
+               {!videoError && autoplayBlocked && roomState?.status === 'playing' && (
+                 <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-6">
+                   <button
+                     type="button"
+                     onClick={() => {
+                       const v = videoRef.current;
+                       if (!v) return;
+                       v.play().then(() => setAutoplayBlocked(false)).catch(() => setAutoplayBlocked(true));
+                     }}
+                     className="px-5 py-3 rounded-2xl bg-white text-black font-black text-sm shadow-xl hover:scale-[1.02] transition-transform"
+                   >
+                     Tap to Play
+                   </button>
                  </div>
                )}
 
