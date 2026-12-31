@@ -558,7 +558,8 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
         let nextSlides = cached?.slides || [];
         let nextTrailers = cached?.trailers || [];
         let nextUpcoming = cached?.upcoming || [];
-        if (carouselSnap) nextSlides = carouselSnap.docs.map(d => ({ ...d.data(), id: d.id } as any));
+        let gotAny = false;
+        if (carouselSnap) { nextSlides = carouselSnap.docs.map(d => ({ ...d.data(), id: d.id } as any)); gotAny = true; }
         if (trailersSnap) {
           const list = trailersSnap.docs.map(d => ({ ...d.data(), id: d.id }));
           list.sort((a: any, b: any) => {
@@ -567,9 +568,12 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
             return timeB - timeA;
           });
           nextTrailers = list;
+          gotAny = true;
         }
-        if (upcomingSnap) nextUpcoming = upcomingSnap.docs.map(d => ({ ...d.data(), id: d.id }));
-        CINEMA_HALL_CACHE.catalogs = { at: Date.now(), slides: nextSlides, trailers: nextTrailers, upcoming: nextUpcoming };
+        if (upcomingSnap) { nextUpcoming = upcomingSnap.docs.map(d => ({ ...d.data(), id: d.id })); gotAny = true; }
+        if (gotAny) {
+          CINEMA_HALL_CACHE.catalogs = { at: Date.now(), slides: nextSlides, trailers: nextTrailers, upcoming: nextUpcoming };
+        }
         setSlides(nextSlides as any);
         setTrailers(nextTrailers);
         setUpcoming(nextUpcoming);
