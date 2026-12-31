@@ -5815,7 +5815,7 @@ async def sync_role_claims(target_uid: str = None, user: dict = Depends(get_curr
     """Sync Firestore role fields to Firebase Auth custom claims (read-cost optimization)."""
     try:
         from firebase_admin import auth as fb_auth
-        db = get_db()
+        db = db_admin if db_admin is not None else firestore.client()
 
         def _claims_from_user_doc(uid: str, data: dict):
             data = data or {}
