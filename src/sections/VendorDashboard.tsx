@@ -71,6 +71,7 @@ import {
   doc, 
   deleteDoc,
   onSnapshot,
+  getDocs,
   limit
 } from 'firebase/firestore';
 import { API_BASE_URL } from '../api/mediaApi';
@@ -589,14 +590,20 @@ export const VendorDashboard: React.FC = () => {
     };
   }, [isProductModalOpen, isWithdrawModalOpen, deleteModalState.isOpen, deleteRecordModal.isOpen, shippingModal.isOpen, selectedTxDetail]);
 
-  // Load vendors list if admin
+  // Load vendors list if admin (manual refresh to reduce read cost)
+  const loadAdminVendors = async () => {
+    if (!isUserAdmin) return;
+    try {
+      const snap = await getDocs(query(collection(db, 'vendors'), limit(50)));
+      setAdminVendors(snap.docs.map(d => ({ ...d.data(), id: d.id } as Vendor)));
+    } catch (e) {
+      console.error('Failed to load vendors', e);
+    }
+  };
+
   useEffect(() => {
     if (!isUserAdmin) return;
-    const unsubVendors = onSnapshot(query(collection(db, 'vendors'), limit(50)), (snap) => {
-      const vList = snap.docs.map(d => ({ ...d.data(), id: d.id } as Vendor));
-      setAdminVendors(vList);
-    });
-    return () => unsubVendors();
+    loadAdminVendors();
   }, [isUserAdmin]);
 
   // Real-time synchronization
@@ -656,41 +663,47 @@ export const VendorDashboard: React.FC = () => {
       });
     }
 
-    // 2. Load vendor products (Admins subscribe to all products once; vendor owners see their own)
+    // 2. Load vendor products only when relevant tab is active (read-cost control)
     const qProd = isUserAdmin
       ? query(collection(db, 'products'), limit(50))
       : query(collection(db, 'products'), where('vendorId', '==', user.uid), limit(50));
 
-    const unsubProducts = onSnapshot(qProd, (snap) => {
-      const prods = snap.docs.map(doc => {
-        const data = doc.data();
-        const isInStock = data.inStock ?? (data.available !== false && data.stockStatus !== 'out_of_stock');
-        return { 
-          id: doc.id, 
-          name: data.name || '',
-          description: data.description || '',
-          price: Number(data.price) || 0,
-          slashPrice: data.slashPrice ? Number(data.slashPrice) : undefined,
-          image: data.image || '',
-          category: data.category || 'snack',
-          vendorId: data.vendorId || '',
-          inStock: isInStock,
-          available: data.available ?? isInStock,
-          stockStatus: data.stockStatus || (isInStock ? 'in_stock' : 'out_of_stock'),
-          quantity: data.quantity ?? 10,
-          deliveryTime: data.deliveryTime || '5-10 mins'
-        } as Product;
-      });
-      setAllProducts(prods);
-      setIsLoading(false);
-    }, (err) => {
-      console.error('Failed to load products:', err);
-      setIsLoading(false);
-    });
+    const loadProducts = async () => {
+      if (!['dashboard','products','orders'].includes(activeSubTab)) { setIsLoading(false); return; }
+      try {
+        const snap = await getDocs(qProd);
+        const prods = snap.docs.map(doc => {
+          const data = doc.data();
+          const isInStock = data.inStock ?? (data.available !== false && data.stockStatus !== 'out_of_stock');
+          return {
+            id: doc.id,
+            name: data.name || '',
+            description: data.description || '',
+            price: Number(data.price) || 0,
+            slashPrice: data.slashPrice ? Number(data.slashPrice) : undefined,
+            image: data.image || '',
+            category: data.category || 'snack',
+            vendorId: data.vendorId || '',
+            inStock: isInStock,
+            available: data.available ?? isInStock,
+            stockStatus: data.stockStatus || (isInStock ? 'in_stock' : 'out_of_stock'),
+            quantity: data.quantity ?? 10,
+            deliveryTime: data.deliveryTime || '5-10 mins'
+          } as Product;
+        });
+        setAllProducts(prods);
+      } catch (err) {
+        console.error('Failed to load products:', err);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    loadProducts();
+    const unsubProducts = () => {};
 
     // 3. Load vendor payouts & sales transactions
-    let qPay;
-    let qSales;
+    let qPay: any;
+    let qSales: any;
 
     if (isUserAdmin && selectedVendorFilter === 'all') {
       qPay = query(collection(db, 'withdrawals'), where('type', '==', 'vendor'), limit(30));
@@ -750,15 +763,25 @@ export const VendorDashboard: React.FC = () => {
       }));
     };
 
-    const unsubPayouts = qPay ? onSnapshot(qPay, (snap) => {
-      localPayouts = snap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
-      mergeAndSort();
-    }) : () => {};
-
-    const unsubSales = qSales ? onSnapshot(qSales, (snap) => {
-      localSales = snap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
-      mergeAndSort();
-    }) : () => {};
+    const loadPayoutsAndSales = async () => {
+      if (!['dashboard','transactions','payout'].includes(activeSubTab)) return;
+      try {
+        if (qPay) {
+          const snap = await getDocs(qPay);
+          localPayouts = snap.docs.map((d: any) => ({ ...(d.data() as any), id: d.id }));
+        }
+        if (qSales) {
+          const snap = await getDocs(qSales);
+          localSales = snap.docs.map((d: any) => ({ ...(d.data() as any), id: d.id }));
+        }
+        mergeAndSort();
+      } catch (err) {
+        console.error('Failed to load payouts/sales:', err);
+      }
+    };
+    loadPayoutsAndSales();
+    const unsubPayouts = () => {};
+    const unsubSales = () => {};
 
     // 4. Listen to Bank Details real-time
     const unsubUser = onSnapshot(doc(db, 'users', user.uid), (snap) => {
@@ -783,12 +806,12 @@ export const VendorDashboard: React.FC = () => {
       }
     });
 
-    // 5. Load vendor orders in real-time
+    // 5. Load vendor orders in real-time only when orders/dashboard tab is active
     const qOrders = isUserAdmin
       ? query(collection(db, 'orders'), limit(50))
       : query(collection(db, 'orders'), where('vendorId', '==', user.uid), limit(50));
 
-    const unsubOrders = onSnapshot(qOrders, (snap) => {
+    const unsubOrders = (['dashboard','orders'].includes(activeSubTab)) ? onSnapshot(qOrders, (snap) => {
       const ords = snap.docs.map(doc => {
         const data = doc.data();
         return {
@@ -821,7 +844,7 @@ export const VendorDashboard: React.FC = () => {
       setAllOrders(ords);
     }, (err) => {
       console.warn('Orders listener warning:', err);
-    });
+    }) : () => {};
 
     // 6. Listen to Vendor Brand Profile Doc
     let unsubVendorDoc = () => {};
@@ -862,7 +885,7 @@ export const VendorDashboard: React.FC = () => {
       unsubOrders();
       unsubVendorDoc();
     };
-  }, [user?.uid, isUserAdmin, selectedVendorFilter]);
+  }, [user?.uid, isUserAdmin, selectedVendorFilter, activeSubTab]);
 
   // Order action handlers
   const handleAcceptOrder = async (order: Order) => {
@@ -5341,3 +5364,4 @@ export const VendorDashboard: React.FC = () => {
     </div>
   );
 };
+

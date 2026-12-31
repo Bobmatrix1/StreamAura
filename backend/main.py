@@ -5810,6 +5810,46 @@ async def telegram_webhook(request: Request):
     except Exception as e:
         return JSONResponse(status_code=500, content={"error": str(e)})
 
+@app.post("/api/admin/sync-role-claims")
+async def sync_role_claims(target_uid: str = None, user: dict = Depends(get_current_admin)):
+    """Sync Firestore role fields to Firebase Auth custom claims (read-cost optimization)."""
+    try:
+        from firebase_admin import auth as fb_auth
+        db = get_db()
+
+        def _claims_from_user_doc(uid: str, data: dict):
+            data = data or {}
+            claims = {
+                "isAdmin": bool(data.get("isAdmin") or data.get("is_admin") or data.get("role") == "admin"),
+                "isVendor": bool(data.get("isVendor")),
+                "isMovieManager": bool(data.get("isMovieManager") or data.get("movieManager") or data.get("role") == "movie_manager"),
+            }
+            return uid, claims
+
+        if target_uid:
+            doc = db.collection("users").document(target_uid).get()
+            if not doc.exists:
+                raise HTTPException(status_code=404, detail="User not found")
+            uid, claims = _claims_from_user_doc(target_uid, doc.to_dict() or {})
+            fb_auth.set_custom_user_claims(uid, claims)
+            return {"success": True, "uid": uid, "claims": claims}
+
+        # Sync all users (admin only). This is a maintenance action.
+        users = db.collection("users").select(["isAdmin", "is_admin", "role", "isVendor", "isMovieManager", "movieManager"]).stream()
+        updated = 0
+        for doc in users:
+            uid, claims = _claims_from_user_doc(doc.id, doc.to_dict() or {})
+            fb_auth.set_custom_user_claims(uid, claims)
+            updated += 1
+        return {"success": True, "updated": updated}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Sync role claims error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.get("/api/admin/financial-stats")
 async def get_admin_financial_stats(user: Optional[dict] = Depends(get_current_user)):
     """

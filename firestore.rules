@@ -15,14 +15,25 @@ service cloud.firestore {
       return request.auth.uid == userId;
     }
 
+    // Role checks use Firebase Auth custom claims to avoid extra Firestore reads.
+    // Sync claims via backend when roles change.
     function isAdmin() {
-      return isAuthenticated() &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isAdmin', false) == true;
+      return isAuthenticated() && (
+        request.auth.token.get('isAdmin', false) == true ||
+        request.auth.token.get('admin', false) == true
+      );
     }
 
     function isVendor() {
-      return isAuthenticated() &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isVendor', false) == true;
+      return isAuthenticated() && request.auth.token.get('isVendor', false) == true;
+    }
+
+    function isMovieManager() {
+      return isAuthenticated() && request.auth.token.get('isMovieManager', false) == true;
+    }
+
+    function isAdminOrMovieManager() {
+      return isAdmin() || isMovieManager();
     }
 
     // =================================================================
@@ -35,6 +46,7 @@ service cloud.firestore {
       allow create: if isAuthenticated() && isOwner(userId) &&
         request.resource.data.get('isAdmin', false) == false &&
         request.resource.data.get('isVendor', false) == false &&
+        request.resource.data.get('isMovieManager', false) == false &&
         request.resource.data.get('referralBalance', 0) == 0 &&
         request.resource.data.get('bonusBalance', 0) == 0 &&
         request.resource.data.get('auraCoins', 0) <= 1000 &&
@@ -45,6 +57,7 @@ service cloud.firestore {
         isAuthenticated() && isOwner(userId) &&
         request.resource.data.get('isAdmin', false) == resource.data.get('isAdmin', false) &&
         request.resource.data.get('isVendor', false) == resource.data.get('isVendor', false) &&
+        request.resource.data.get('isMovieManager', false) == resource.data.get('isMovieManager', false) &&
         request.resource.data.get('referralBalance', 0) == resource.data.get('referralBalance', 0) &&
         request.resource.data.get('bonusBalance', 0) == resource.data.get('bonusBalance', 0) &&
         (
@@ -104,7 +117,6 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-
     // =================================================================
     // === VIRTUAL CINEMA SYSTEM =======================================
     // =================================================================
@@ -122,13 +134,18 @@ service cloud.firestore {
       }
     }
 
-    match /cinema_carousel/{id} { allow read: if true; allow write: if isAdmin(); }
-    match /cinema_trailers/{id} { allow read: if true; allow write: if isAdmin(); }
-    match /cinema_upcoming/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /cinema_carousel/{id} { allow read: if true; allow write: if isAdminOrMovieManager(); }
+    match /cinema_trailers/{id} { allow read: if true; allow write: if isAdminOrMovieManager(); }
+    match /cinema_upcoming/{id} { allow read: if true; allow write: if isAdminOrMovieManager(); }
 
     match /room_access_passes/{passId} {
       allow read: if isAuthenticated() && (resource.data.user_uid == request.auth.uid || isAdmin());
       allow write: if isAdmin();
+    }
+
+    // Movie library is managed by backend (Admin SDK). Public read is via backend API.
+    match /movie_library/{movieId} {
+      allow read, list, write: if false;
     }
 
     // =================================================================
@@ -163,6 +180,13 @@ service cloud.firestore {
       allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
       allow read, list: if isAuthenticated() && (request.auth.uid == resource.data.userId || isAdmin());
       allow update, delete: if isAdmin();
+    }
+
+    // Actual pre-order collection used by the app
+    match /movie_preorders/{preorderId} {
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow read, list: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdminOrMovieManager());
+      allow update, delete: if isAdminOrMovieManager();
     }
 
     match /downloads/{downloadId} {
@@ -224,10 +248,10 @@ service cloud.firestore {
     // === STORE, PARTNERS & BROADCASTS ================================
     // =================================================================
 
-    match /vendors/{vendorId} { 
-      allow read: if true; 
-      allow write: if isAdmin(); 
-      allow update: if isAdmin() || (isAuthenticated() && (request.auth.uid == vendorId || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'ratingCount', 'reviewCount', 'totalRatingPoints']))); 
+    match /vendors/{vendorId} {
+      allow read: if true;
+      allow write: if isAdmin();
+      allow update: if isAdmin() || (isAuthenticated() && (request.auth.uid == vendorId || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'ratingCount', 'reviewCount', 'totalRatingPoints'])));
 
       match /reviews/{reviewId} {
         allow read: if true;
@@ -298,12 +322,12 @@ service cloud.firestore {
       allow create, delete: if isAdmin();
       allow update: if isAdmin() || (
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'impressions', 
-          'clicks', 
-          'closes', 
-          'impressionsBySource', 
-          'clicksBySource', 
-          'closesByMethod', 
+          'impressions',
+          'clicks',
+          'closes',
+          'impressionsBySource',
+          'clicksBySource',
+          'closesByMethod',
           'updatedAt'
         ])
       );

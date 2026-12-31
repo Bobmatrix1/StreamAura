@@ -185,16 +185,17 @@ const AdminDashboard: React.FC = () => {
   const [expandedWithdrawalId, setExpandedWithdrawalId] = useState<string | null>(null);
   const [modalInputValue, setModalInputValue] = useState('');
 
-  const loadWithdrawals = () => {
-    const q = query(collection(db, 'withdrawals'), orderBy('created_at', 'desc'), limit(50));
-    const unsubscribe = onSnapshot(q, (snap) => {
+  const loadWithdrawals = async () => {
+    setIsLoading(true);
+    try {
+      const q = query(collection(db, 'withdrawals'), orderBy('created_at', 'desc'), limit(50));
+      const snap = await getDocs(q);
       setWithdrawals(snap.docs.map(d => ({ ...d.data(), id: d.id })));
+    } catch (err) {
+      console.error('Failed to load withdrawals', err);
+    } finally {
       setIsLoading(false);
-    }, (err) => {
-      console.error('Failed to stream withdrawals', err);
-      setIsLoading(false);
-    });
-    return unsubscribe;
+    }
   };
   
   // Detailed User Info State
