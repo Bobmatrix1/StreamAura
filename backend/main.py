@@ -5837,11 +5837,19 @@ async def sync_role_claims(target_uid: str = None, user: dict = Depends(get_curr
         # Sync all users (admin only). This is a maintenance action.
         users = db.collection("users").select(["isAdmin", "is_admin", "role", "isVendor", "isMovieManager", "movieManager"]).stream()
         updated = 0
+        skipped = []
         for doc in users:
             uid, claims = _claims_from_user_doc(doc.id, doc.to_dict() or {})
-            fb_auth.set_custom_user_claims(uid, claims)
-            updated += 1
-        return {"success": True, "updated": updated}
+            try:
+                fb_auth.set_custom_user_claims(uid, claims)
+                updated += 1
+            except Exception as e:
+                msg = str(e)
+                if "USER_NOT_FOUND" in msg or "No user record found" in msg:
+                    skipped.append(uid)
+                    continue
+                raise
+        return {"success": True, "updated": updated, "skipped_missing_auth_users": len(skipped), "skipped_uids": skipped[:20]}
 
     except HTTPException:
         raise
