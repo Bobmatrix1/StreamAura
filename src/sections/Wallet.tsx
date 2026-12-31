@@ -32,7 +32,7 @@ import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { doc, collection, query, where, onSnapshot, orderBy, updateDoc, limit } from 'firebase/firestore';
+import { doc, collection, query, where, onSnapshot, orderBy, updateDoc, limit, getDocs } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { API_BASE_URL } from '../api/mediaApi';
 import { initializePaystackPayment, fetchBanks, resolveBankAccount } from '../api/paymentApi';
@@ -144,50 +144,44 @@ const WalletContent: React.FC = () => {
          }
       });
 
-      // Combined History Listener (Transactions + Withdrawals)
-      const qTx = query(collection(db, 'transactions'), where('user_uid', '==', user.uid), limit(30));
-      const qWd = query(collection(db, 'withdrawals'), where('user_uid', '==', user.uid), limit(30));
-      
-      let allItems: any[] = [];
-      const updateHistory = () => {
-         const sorted = [...allItems].sort((a, b) => {
-             const tsA = a.timestamp?.seconds || (a.created_at?.seconds) || (Date.now() / 1000);
-             const tsB = b.timestamp?.seconds || (b.created_at?.seconds) || (Date.now() / 1000);
-            return tsB - tsA;
-         });
-         setTransactions(sorted);
-      };
-
-      const unsubTx = onSnapshot(qTx, (snapshot) => {
-         const txs = snapshot.docs.map(d => {
-            const data = d.data();
+      // History (manual load to reduce read cost)
+      const loadHistory = async () => {
+        try {
+          const qTx = query(collection(db, 'transactions'), where('user_uid', '==', user.uid), limit(20));
+          const qWd = query(collection(db, 'withdrawals'), where('user_uid', '==', user.uid), limit(20));
+          const [txSnap, wdSnap] = await Promise.all([getDocs(qTx), getDocs(qWd)]);
+          const txs = txSnap.docs.map(d => {
+            const data = d.data() as any;
             const dateStr = data.timestamp?.toDate ? data.timestamp.toDate().toLocaleDateString() : data.date || 'Recent';
             return { id: d.id, ...data, date: dateStr, category: 'transaction' };
-         });
-         allItems = [...allItems.filter(i => i.category !== 'transaction'), ...txs];
-         updateHistory();
-      });
-
-      const unsubWd = onSnapshot(qWd, (snapshot) => {
-         const wds = snapshot.docs.map(d => {
-            const data = d.data();
+          });
+          const wds = wdSnap.docs.map(d => {
+            const data = d.data() as any;
             const dateStr = data.created_at?.toDate ? data.created_at.toDate().toLocaleDateString() : 'Recent';
-            return { 
-               id: d.id, 
-               ...data, 
-               title: `Withdrawal (${data.type})`,
-               amount: data.amount,
-               type: 'withdrawal',
-               status: data.status,
-               date: dateStr,
-               category: 'withdrawal' 
+            return {
+              id: d.id,
+              ...data,
+              title: `Withdrawal (${data.type})`,
+              amount: data.amount,
+              type: 'withdrawal',
+              status: data.status,
+              date: dateStr,
+              category: 'withdrawal'
             };
-         });
-         allItems = [...allItems.filter(i => i.category !== 'withdrawal'), ...wds];
-         updateHistory();
-      });
+          });
+          const merged = [...txs, ...wds].sort((a: any, b: any) => {
+            const tsA = a.timestamp?.seconds || (a.created_at?.seconds) || (Date.now() / 1000);
+            const tsB = b.timestamp?.seconds || (b.created_at?.seconds) || (Date.now() / 1000);
+            return tsB - tsA;
+          });
+          setTransactions(merged);
+        } catch (e) {
+          console.error('Failed to load wallet history', e);
+        }
+      };
+      loadHistory();
 
-      return () => { unsubBalance(); unsubTx(); unsubWd(); unsubUser(); };
+      return () => { unsubBalance(); unsubUser(); };
     }
   }, [user?.uid]);
 
