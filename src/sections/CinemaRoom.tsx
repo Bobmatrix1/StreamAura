@@ -54,6 +54,10 @@ interface CinemaSlide {
  * CinemaRoom Section
  * Enhanced Immersive cinema experience and advanced room creation.
  */
+const CINEMA_HALL_CACHE: { catalogs?: { at: number; slides: any[]; trailers: any[]; upcoming: any[] }; rooms?: { at: number; rooms: any[] } } = {};
+const CATALOG_TTL_MS = 5 * 60 * 1000;
+const ROOMS_TTL_MS = 10 * 60 * 1000;
+
 const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNavigate }) => {
   const { requireAuth, isAdmin } = useAuth();
   const { showSuccess, showInfo, showError } = useToast();
@@ -535,9 +539,15 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
   // Dynamic Content Listeners (Defensive Pattern)
   useEffect(() => {
     let active = true;
-    // Firestore cost control: catalogs are admin-managed and change rarely,
-    // so load a bounded snapshot once per visit instead of holding live listeners.
-    const loadCatalog = async () => {
+    const loadCatalog = async (force = false) => {
+      const cached = CINEMA_HALL_CACHE.catalogs;
+      if (!force && cached && Date.now() - cached.at < CATALOG_TTL_MS) {
+        if (!active) return;
+        setSlides(cached.slides as any);
+        setTrailers(cached.trailers);
+        setUpcoming(cached.upcoming);
+        return;
+      }
       try {
         const [carouselSnap, trailersSnap, upcomingSnap] = await Promise.all([
           getDocs(query(collection(db, 'cinema_carousel'), orderBy('createdAt', 'desc'), limit(24))).catch(() => null),
@@ -545,7 +555,10 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
           getDocs(query(collection(db, 'cinema_upcoming'), orderBy('createdAt', 'desc'), limit(24))).catch(() => null),
         ]);
         if (!active) return;
-        if (carouselSnap) setSlides(carouselSnap.docs.map(d => ({ ...d.data(), id: d.id } as CinemaSlide)));
+        let nextSlides = cached?.slides || [];
+        let nextTrailers = cached?.trailers || [];
+        let nextUpcoming = cached?.upcoming || [];
+        if (carouselSnap) nextSlides = carouselSnap.docs.map(d => ({ ...d.data(), id: d.id } as any));
         if (trailersSnap) {
           const list = trailersSnap.docs.map(d => ({ ...d.data(), id: d.id }));
           list.sort((a: any, b: any) => {
@@ -553,9 +566,13 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
             const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (typeof b.createdAt === 'number' ? b.createdAt : 0);
             return timeB - timeA;
           });
-          setTrailers(list);
+          nextTrailers = list;
         }
-        if (upcomingSnap) setUpcoming(upcomingSnap.docs.map(d => ({ ...d.data(), id: d.id })));
+        if (upcomingSnap) nextUpcoming = upcomingSnap.docs.map(d => ({ ...d.data(), id: d.id }));
+        CINEMA_HALL_CACHE.catalogs = { at: Date.now(), slides: nextSlides, trailers: nextTrailers, upcoming: nextUpcoming };
+        setSlides(nextSlides as any);
+        setTrailers(nextTrailers);
+        setUpcoming(nextUpcoming);
       } catch (err) {
         console.error('Cinema catalog load error:', err);
       }
@@ -751,16 +768,23 @@ const CinemaRoom: React.FC<{ onNavigate?: (view: ViewType) => void }> = ({ onNav
   useEffect(() => {
     let active = true;
     const q = query(collection(db, 'cinema_rooms'), orderBy('created_at', 'desc'), limit(12));
-    const loadRooms = async () => {
+    const loadRooms = async (force = false) => {
+      const cached = CINEMA_HALL_CACHE.rooms;
+      if (!force && cached && Date.now() - cached.at < ROOMS_TTL_MS) {
+        if (active) setRooms(cached.rooms);
+        return;
+      }
       try {
         const snapshot = await getDocs(q);
-        if (active) setRooms(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })));
+        const nextRooms = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+        CINEMA_HALL_CACHE.rooms = { at: Date.now(), rooms: nextRooms };
+        if (active) setRooms(nextRooms);
       } catch (e) {
         console.warn('Cinema rooms refresh error:', e);
       }
     };
     loadRooms();
-    const timer = setInterval(loadRooms, 10 * 60 * 1000);
+    const timer = setInterval(() => loadRooms(true), 10 * 60 * 1000);
     return () => { active = false; clearInterval(timer); };
   }, []);
 
