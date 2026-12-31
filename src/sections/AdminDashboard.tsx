@@ -64,7 +64,7 @@ import {
   type UserFinancials,
   type UserActivitySummary
 } from '../lib/firebase';
-import { collection, getDocs, query, orderBy, onSnapshot, doc, setDoc, limit } from 'firebase/firestore';
+import { collection, getDocs, query, orderBy, onSnapshot, doc, setDoc, limit, startAfter } from 'firebase/firestore';
 import { API_BASE_URL } from '../api/mediaApi';
 import type { User, GlobalHistoryItem, AppUpdateData, AppUpdateHighlight } from '../types';
 import { AppUpdateModal } from '../components/AppUpdateModal';
@@ -180,22 +180,30 @@ const AdminDashboard: React.FC = () => {
   const [isSavingMaintenance, setIsSavingMaintenance] = useState(false);
   const [isSyncingClaims, setIsSyncingClaims] = useState(false);
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
+  const [withdrawalsCursor, setWithdrawalsCursor] = useState<any>(null);
+  const [hasMoreWithdrawals, setHasMoreWithdrawals] = useState(true);
+  const [isLoadingMoreWithdrawals, setIsLoadingMoreWithdrawals] = useState(false);
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [isUsersCollapsed, setIsUsersCollapsed] = useState(true);
   const [isExpandingUsers, setIsExpandingUsers] = useState(false);
   const [expandedWithdrawalId, setExpandedWithdrawalId] = useState<string | null>(null);
   const [modalInputValue, setModalInputValue] = useState('');
 
-  const loadWithdrawals = async () => {
-    setIsLoading(true);
+  const loadWithdrawals = async (loadMore = false) => {
+    if (loadMore) setIsLoadingMoreWithdrawals(true); else setIsLoading(true);
     try {
-      const q = query(collection(db, 'withdrawals'), orderBy('created_at', 'desc'), limit(50));
+      const q = (loadMore && withdrawalsCursor)
+        ? query(collection(db, 'withdrawals'), orderBy('created_at', 'desc'), startAfter(withdrawalsCursor), limit(25))
+        : query(collection(db, 'withdrawals'), orderBy('created_at', 'desc'), limit(25));
       const snap = await getDocs(q);
-      setWithdrawals(snap.docs.map(d => ({ ...d.data(), id: d.id })));
+      const rows = snap.docs.map((d: any) => ({ ...(d.data() as any), id: d.id }));
+      setWithdrawals(prev => loadMore ? [...prev, ...rows.filter((r: any) => !prev.some(p => p.id === r.id))] : rows);
+      setWithdrawalsCursor(snap.docs[snap.docs.length - 1] || null);
+      setHasMoreWithdrawals(snap.docs.length === 25);
     } catch (err) {
       console.error('Failed to load withdrawals', err);
     } finally {
-      setIsLoading(false);
+      if (loadMore) setIsLoadingMoreWithdrawals(false); else setIsLoading(false);
     }
   };
   
@@ -2677,6 +2685,17 @@ const AdminDashboard: React.FC = () => {
                     </tbody>
                   </table>
                </div>
+               {hasMoreWithdrawals && (
+                 <div className="p-4 border-t border-white/5 flex justify-center">
+                   <button
+                     onClick={() => loadWithdrawals(true)}
+                     disabled={isLoadingMoreWithdrawals}
+                     className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white disabled:opacity-50"
+                   >
+                     {isLoadingMoreWithdrawals ? 'Loading...' : 'Load more withdrawals'}
+                   </button>
+                 </div>
+               )}
             </div>
           ) : activeTab === 'partners' ? (
             <PartnersManager />
@@ -4290,3 +4309,4 @@ const AdminDashboard: React.FC = () => {
 };
 
 export default AdminDashboard;
+

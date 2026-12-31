@@ -25,6 +25,9 @@ interface LibraryItem {
   content_type?: string;
 }
 
+let MOVIE_MANAGER_CACHE: { at: number; items: LibraryItem[] } | null = null;
+const MOVIE_MANAGER_TTL_MS = 60 * 1000;
+
 export default function MovieManager({ onNavigate: _onNavigate }: Props) {
   const { user } = useAuth();
   const { showSuccess, showError } = useToast();
@@ -51,12 +54,18 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
     return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
   };
 
-  const loadItems = async () => {
+  const loadItems = async (force = false) => {
+    if (!force && MOVIE_MANAGER_CACHE && Date.now() - MOVIE_MANAGER_CACHE.at < MOVIE_MANAGER_TTL_MS) {
+      setItems(MOVIE_MANAGER_CACHE.items);
+      return;
+    }
     try {
       setLoading(true);
       const res = await fetch(`${API_BASE_URL}/api/cinema/movie-library`);
       const data = await res.json();
-      setItems(data.items || []);
+      const next = data.items || [];
+      MOVIE_MANAGER_CACHE = { at: Date.now(), items: next };
+      setItems(next);
     } catch {
       showError('Failed to load movie library');
     } finally {
@@ -116,7 +125,8 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
         if (!res.ok) throw new Error((data as any).detail || (data as any).error || `Failed to save movie (${res.status})`);
         showSuccess(`"${payload.title}" saved to Movie Library. Open Movie Library tab to see it.`);
         setTab('library');
-        loadItems();
+        MOVIE_MANAGER_CACHE = null;
+        loadItems(true);
       } catch (e: any) {
         if (String(e?.message || '').toLowerCase().includes('cancel')) {
           showError(`Upload cancelled: ${payload.title}`);
@@ -136,7 +146,7 @@ export default function MovieManager({ onNavigate: _onNavigate }: Props) {
       const res = await fetch(`${API_BASE_URL}/api/cinema/movie-library/${id}`, { method: 'DELETE', headers: await tokenHeaders() });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error((data as any).detail || 'Delete failed');
-      setItems(prev => prev.filter(i => i.id !== id));
+      setItems(prev => { const next = prev.filter(i => i.id !== id); MOVIE_MANAGER_CACHE = { at: Date.now(), items: next }; return next; });
       setDeleteTarget(null);
       showSuccess('Movie deleted');
     } catch (e: any) {
