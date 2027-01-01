@@ -1002,11 +1002,11 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
             exit={{ x: '100%', opacity: 0 }}
             transition={{ type: 'spring', damping: 25, stiffness: 250 }}
             className={(isCinemaFullscreenActive || (isLandscapeViewport && window.innerWidth < 1024))
-              ? `fixed right-0 w-[min(360px,42vw)] max-w-[88vw] bg-zinc-950/96 backdrop-blur-xl border-l border-white/10 flex flex-col z-[1300] min-h-0 shadow-2xl ${(keyboardInset > 0 || isChatInputFocused) ? '' : 'top-0 bottom-0'}`
+              ? `fixed bg-zinc-950/96 backdrop-blur-xl border-white/10 flex flex-col z-[1300] min-h-0 shadow-2xl ${(keyboardInset > 0 || isChatInputFocused) ? 'left-0 right-0 border-t rounded-t-2xl' : 'top-0 right-0 bottom-0 w-[min(360px,42vw)] max-w-[88vw] border-l'}`
               : "w-full md:w-80 lg:w-96 bg-zinc-950 border-l border-white/10 flex flex-col z-[100] h-[45%] md:h-full min-h-0 fixed md:relative bottom-0 left-0 md:bottom-auto md:left-auto shadow-2xl"}
             style={(isCinemaFullscreenActive || (isLandscapeViewport && window.innerWidth < 1024)) && (keyboardInset > 0 || isChatInputFocused)
-              ? { top: 'auto', bottom: keyboardInset, height: 'min(52dvh, 320px)', maxHeight: 'calc(100dvh - 60px)' }
-              : (isCinemaFullscreenActive || (isLandscapeViewport && window.innerWidth < 1024)) ? undefined : (keyboardInset > 0 ? { bottom: keyboardInset } : undefined)}
+              ? { top: 'auto', bottom: keyboardInset, height: 'min(42dvh, 260px)', maxHeight: 'min(42dvh, 260px)' }
+              : (isCinemaFullscreenActive || (isLandscapeViewport && window.innerWidth < 1024)) ? undefined : (keyboardInset > 0 ? { bottom: keyboardInset, maxHeight: `calc(45% - ${keyboardInset}px)` } : undefined)}
           >
             {/* Sidebar Header */}
             <div className="p-4 border-b border-white/5 flex items-center justify-between">
@@ -1284,7 +1284,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                         value={chatInput}
                         onChange={e => setChatInput(e.target.value)}
                         onFocus={() => setIsChatInputFocused(true)}
-                        onBlur={() => setTimeout(() => setIsChatInputFocused(false), 150)}
+                        onBlur={() => setIsChatInputFocused(false)}
                         placeholder="Type a message..."
                         disabled={isMutedAll && !canControl}
                         className="w-full bg-white/5 border border-white/10 rounded-2xl py-2.5 pl-4 pr-10 text-xs md:text-sm text-white placeholder:text-white/20 outline-none focus:border-primary/50 transition-colors disabled:opacity-50"
@@ -1311,7 +1311,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
       {/* Settings & Moderation Modal */}
       <AnimatePresence>
         {showSettings && (
-          <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4">
+          <div className={`fixed inset-0 z-[1400] flex p-4 ${(isCinemaFullscreenActive || (isLandscapeViewport && window.innerWidth < 1024)) ? 'items-stretch justify-end' : 'items-center justify-center'}`}>
             <motion.div 
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1584,7 +1584,15 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
         ref={videoContainerRef}
         onMouseMove={handleMouseMoveControls}
         className="flex-1 flex flex-col relative h-full min-h-0 bg-black overflow-hidden"
-        style={keyboardInset > 0 ? { height: `calc(100dvh - ${keyboardInset}px)`, maxHeight: `calc(100dvh - ${keyboardInset}px)`, flex: '0 0 auto' } : undefined}
+        style={(keyboardInset > 0 || isChatInputFocused) ? {
+          height: (showChat && (isCinemaFullscreenActive || (isLandscapeViewport && window.innerWidth < 1024)))
+            ? `calc(100dvh - ${keyboardInset}px - min(42dvh, 260px))`
+            : `calc(100dvh - ${keyboardInset}px)`,
+          maxHeight: (showChat && (isCinemaFullscreenActive || (isLandscapeViewport && window.innerWidth < 1024)))
+            ? `calc(100dvh - ${keyboardInset}px - min(42dvh, 260px))`
+            : `calc(100dvh - ${keyboardInset}px)`,
+          flex: '0 0 auto'
+        } : undefined}
       >
         {/* Persistent Exit Button (always visible) */}
         <div className="absolute top-3 left-3 z-[60] pointer-events-auto">

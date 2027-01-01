@@ -31,6 +31,7 @@ export function SoloVideoPlayer({ src, poster, title, autoPlay = true, onClose }
   const [showControls, setShowControls] = useState(true);
   const [isBuffering, setIsBuffering] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isLandscapeForced, setIsLandscapeForced] = useState(false);
 
   const showControlsTemporarily = () => {
     setShowControls(true);
@@ -108,12 +109,32 @@ export function SoloVideoPlayer({ src, poster, title, autoPlay = true, onClose }
   };
 
   const toggleFullscreen = async () => {
-    const el = containerRef.current;
-    if (!el) return;
+    const el = containerRef.current as any;
+    const doc = document as any;
+    const isActive = !!document.fullscreenElement || isLandscapeForced;
     try {
-      if (!document.fullscreenElement) await el.requestFullscreen();
-      else await document.exitFullscreen();
-    } catch {}
+      if (!isActive) {
+        if (el?.requestFullscreen) await el.requestFullscreen();
+        else if (el?.webkitRequestFullscreen) await el.webkitRequestFullscreen();
+        try {
+          const orientation: any = (screen as any).orientation;
+          if (orientation?.lock) await orientation.lock('landscape');
+        } catch {
+          // iOS/PWA fallback: force landscape presentation
+          setIsLandscapeForced(true);
+        }
+      } else {
+        if (document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
+        else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
+        try {
+          const orientation: any = (screen as any).orientation;
+          if (orientation?.unlock) orientation.unlock();
+        } catch {}
+        setIsLandscapeForced(false);
+      }
+    } catch {
+      setIsLandscapeForced(v => !v);
+    }
     showControlsTemporarily();
   };
 
@@ -122,7 +143,8 @@ export function SoloVideoPlayer({ src, poster, title, autoPlay = true, onClose }
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full bg-black overflow-hidden group"
+      className={`relative bg-black overflow-hidden group ${isLandscapeForced ? 'fixed inset-0 z-[100000]' : 'w-full h-full'}`}
+      style={isLandscapeForced ? { width: '100vw', height: '100dvh' } : undefined}
       onMouseMove={showControlsTemporarily}
       onTouchStart={showControlsTemporarily}
       onClick={showControlsTemporarily}
@@ -238,8 +260,8 @@ export function SoloVideoPlayer({ src, poster, title, autoPlay = true, onClose }
             </div>
 
             <div className="flex items-center gap-2">
-              <button type="button" onClick={(e) => { e.stopPropagation(); toggleFullscreen(); }} className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center border border-white/10" title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}>
-                {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+              <button type="button" onClick={(e) => { e.stopPropagation(); toggleFullscreen(); }} className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center border border-white/10" title={(isFullscreen || isLandscapeForced) ? 'Exit fullscreen' : 'Fullscreen'}>
+                {(isFullscreen || isLandscapeForced) ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
               </button>
             </div>
           </div>
