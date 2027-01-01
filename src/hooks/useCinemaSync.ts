@@ -28,6 +28,7 @@ interface ChatMessage {
   userPhoto: string | null;
   timestamp: any;
   reactions?: Record<string, string[]>; // emoji -> array of uids
+  replyTo?: { id: string; text: string; userName?: string; uid?: string } | null;
 }
 
 interface CinemaState {
@@ -335,7 +336,7 @@ export const useCinemaSync = (roomId: string | null, user: any, onKicked?: () =>
     }
   }, [user]);
 
-  const sendChatMessage = useCallback(async (text: string) => {
+  const sendChatMessage = useCallback(async (text: string, replyTo?: { id: string; text: string; userName?: string; uid?: string } | null) => {
     if (!roomId || !user || !text.trim()) return;
 
     try {
@@ -345,7 +346,8 @@ export const useCinemaSync = (roomId: string | null, user: any, onKicked?: () =>
         userPhoto: user.photoURL,
         text: text.trim(),
         timestamp: serverTimestamp(),
-        reactions: {}
+        reactions: {},
+        ...(replyTo ? { replyTo: { id: replyTo.id, text: String(replyTo.text || '').slice(0, 140), userName: replyTo.userName || 'User', uid: replyTo.uid || '' } } : {})
       });
     } catch (err) {
       console.error('Failed to send message:', err);

@@ -96,6 +96,12 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [activeReactionId, setActiveReactionId] = useState<string | null>(null);
+
+  // Reply-to message (swipe right like WhatsApp)
+  const [replyToMessage, setReplyToMessage] = useState<any | null>(null);
+  const swipeStartXRef = useRef<Record<string, number>>({});
+  const swipeDeltaXRef = useRef<Record<string, number>>({});
+  const [swipeOffsetById, setSwipeOffsetById] = useState<Record<string, number>>({});
   const [floatingReactions, setFloatingReactions] = useState<{ id: string; emoji: string; left: number; duration: number; drift: number }[]>([]);
   const seenReactionMsgIdsRef = useRef<Set<string>>(new Set());
   const [showSettings, setShowSettings] = useState(false);
@@ -567,6 +573,26 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
 
   // Mobile Landscape Rotation State & Handlers
   const [isLandscapeForced, setIsLandscapeForced] = useState(false);
+  const [keyboardInset, setKeyboardInset] = useState(0);
+  const [isChatInputFocused, setIsChatInputFocused] = useState(false);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      setKeyboardInset(inset > 80 ? inset : 0);
+    };
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
+    update();
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, []);
 
 
   const isCinemaFullscreenActive = isFullscreen || isLandscapeForced;
@@ -843,8 +869,9 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
       return;
     }
 
-    sendChatMessage(chatInput);
+    sendChatMessage(chatInput, replyToMessage ? { id: replyToMessage.id, text: replyToMessage.text, userName: replyToMessage.userName, uid: replyToMessage.uid } : null);
     setChatInput('');
+    setReplyToMessage(null);
     setShowEmojiPicker(false);
   };
 
@@ -975,8 +1002,11 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
             exit={{ x: '100%', opacity: 0 }}
             transition={{ type: 'spring', damping: 25, stiffness: 250 }}
             className={(isCinemaFullscreenActive || (isLandscapeViewport && window.innerWidth < 1024))
-              ? "fixed top-0 right-0 bottom-0 w-[min(360px,42vw)] max-w-[88vw] bg-zinc-950/96 backdrop-blur-xl border-l border-white/10 flex flex-col z-[1300] min-h-0 shadow-2xl"
+              ? `fixed right-0 w-[min(360px,42vw)] max-w-[88vw] bg-zinc-950/96 backdrop-blur-xl border-l border-white/10 flex flex-col z-[1300] min-h-0 shadow-2xl ${(keyboardInset > 0 || isChatInputFocused) ? '' : 'top-0 bottom-0'}`
               : "w-full md:w-80 lg:w-96 bg-zinc-950 border-l border-white/10 flex flex-col z-[100] h-[45%] md:h-full min-h-0 fixed md:relative bottom-0 left-0 md:bottom-auto md:left-auto shadow-2xl"}
+            style={(isCinemaFullscreenActive || (isLandscapeViewport && window.innerWidth < 1024)) && (keyboardInset > 0 || isChatInputFocused)
+              ? { top: 'auto', bottom: keyboardInset, height: 'min(52dvh, 320px)', maxHeight: 'calc(100dvh - 60px)' }
+              : (isCinemaFullscreenActive || (isLandscapeViewport && window.innerWidth < 1024)) ? undefined : (keyboardInset > 0 ? { bottom: keyboardInset } : undefined)}
           >
             {/* Sidebar Header */}
             <div className="p-4 border-b border-white/5 flex items-center justify-between">
@@ -1048,9 +1078,41 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                   </p>
                </div>
 
-               {visibleMessages.map((msg, i) => (
-                 <div key={msg.id || i} className={`flex gap-2.5 ${msg.uid === user?.uid ? 'flex-row-reverse' : 'flex-row'}`}>
-                    <div className="w-8 h-8 rounded-full bg-white/10 border border-white/10 overflow-hidden shrink-0">
+               {visibleMessages.map((msg, i) => {
+                 const msgId = msg.id || String(i);
+                 const swipeX = Math.max(0, Math.min(72, swipeOffsetById[msgId] || 0));
+                 return (
+                 <div
+                   key={msgId}
+                   className={`flex gap-2.5 ${msg.uid === user?.uid ? 'flex-row-reverse' : 'flex-row'} relative`}
+                   onTouchStart={(e) => {
+                     swipeStartXRef.current[msgId] = e.touches[0]?.clientX || 0;
+                     swipeDeltaXRef.current[msgId] = 0;
+                   }}
+                   onTouchMove={(e) => {
+                     const start = swipeStartXRef.current[msgId];
+                     if (start == null) return;
+                     const dx = (e.touches[0]?.clientX || 0) - start;
+                     const clamped = dx > 0 ? Math.min(72, dx) : 0;
+                     swipeDeltaXRef.current[msgId] = clamped;
+                     setSwipeOffsetById(prev => ({ ...prev, [msgId]: clamped }));
+                   }}
+                   onTouchEnd={() => {
+                     const dx = swipeDeltaXRef.current[msgId] || 0;
+                     if (dx > 48) {
+                       setReplyToMessage({ id: msgId, text: msg.text, userName: msg.userName, uid: msg.uid });
+                     }
+                     setSwipeOffsetById(prev => ({ ...prev, [msgId]: 0 }));
+                     delete swipeStartXRef.current[msgId];
+                     delete swipeDeltaXRef.current[msgId];
+                   }}
+                 >
+                    {swipeX > 8 && (
+                      <div className={`absolute top-1/2 -translate-y-1/2 ${msg.uid === user?.uid ? 'right-[calc(100%+8px)]' : 'left-0'} text-primary/80 text-[10px] font-bold`}>
+                        Reply
+                      </div>
+                    )}
+                    <div className="w-8 h-8 rounded-full bg-white/10 border border-white/10 overflow-hidden shrink-0" style={{ transform: `translateX(${msg.uid === user?.uid ? 0 : swipeX}px)` }}>
                        {msg.userPhoto ? (
                          <img src={msg.userPhoto} className="w-full h-full object-cover" alt="" />
                        ) : (
@@ -1060,7 +1122,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                        )}
                     </div>
 
-                    <div className={`flex flex-col gap-1 max-w-[75%] ${msg.uid === user?.uid ? 'items-end' : 'items-start'}`}>
+                    <div className={`flex flex-col gap-1 max-w-[75%] ${msg.uid === user?.uid ? 'items-end' : 'items-start'}`} style={{ transform: `translateX(${msg.uid === user?.uid ? 0 : swipeX}px)`, transition: swipeX === 0 ? 'transform 150ms ease' : undefined }}>
                        <span className="text-[8px] font-black text-white/40 uppercase tracking-widest px-1">
                           {msg.userName} {msg.uid === roomData?.host_uid && '• HOST'}
                        </span>
@@ -1070,6 +1132,12 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                             onDoubleClick={() => setActiveReactionId(activeReactionId === msg.id ? null : msg.id)}
                             className={`px-3 py-2 rounded-2xl text-xs font-medium leading-relaxed cursor-pointer transition-all active:scale-95 select-none ${msg.uid === user?.uid ? 'bg-primary text-white rounded-tr-none' : 'bg-white/5 text-white/90 border border-white/10 rounded-tl-none hover:bg-white/10'}`}
                           >
+                             {msg.replyTo && (
+                               <div className={`mb-1.5 px-2 py-1 rounded-lg border-l-2 ${msg.uid === user?.uid ? 'bg-white/10 border-white/50' : 'bg-black/20 border-primary/60'} text-[10px]`}>
+                                 <p className="font-bold opacity-80 truncate">{msg.replyTo.userName || 'User'}</p>
+                                 <p className="opacity-70 truncate">{msg.replyTo.text}</p>
+                               </div>
+                             )}
                              {msg.text}
                           </div>
 
@@ -1119,12 +1187,24 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                        </span>
                     </div>
                  </div>
-               ))}
+                 );
+               })}
                <div ref={chatEndRef} />
             </div>
 
             {/* Chat Input */}
             <div className="p-3 md:p-4 bg-zinc-900 border-t border-white/10 relative">
+               {replyToMessage && (
+                 <div className="mb-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10 border-l-2 border-l-primary flex items-start justify-between gap-2">
+                   <div className="min-w-0">
+                     <p className="text-[10px] font-bold text-primary truncate">Replying to {replyToMessage.userName || 'User'}</p>
+                     <p className="text-[11px] text-white/60 truncate">{replyToMessage.text}</p>
+                   </div>
+                   <button type="button" onClick={() => setReplyToMessage(null)} className="text-white/40 hover:text-white p-1">
+                     <X className="w-3.5 h-3.5" />
+                   </button>
+                 </div>
+               )}
                <AnimatePresence>
                  {showEmojiPicker && (
                    <motion.div 
@@ -1203,6 +1283,8 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                       <input
                         value={chatInput}
                         onChange={e => setChatInput(e.target.value)}
+                        onFocus={() => setIsChatInputFocused(true)}
+                        onBlur={() => setTimeout(() => setIsChatInputFocused(false), 150)}
                         placeholder="Type a message..."
                         disabled={isMutedAll && !canControl}
                         className="w-full bg-white/5 border border-white/10 rounded-2xl py-2.5 pl-4 pr-10 text-xs md:text-sm text-white placeholder:text-white/20 outline-none focus:border-primary/50 transition-colors disabled:opacity-50"
@@ -1502,6 +1584,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
         ref={videoContainerRef}
         onMouseMove={handleMouseMoveControls}
         className="flex-1 flex flex-col relative h-full min-h-0 bg-black overflow-hidden"
+        style={keyboardInset > 0 ? { height: `calc(100dvh - ${keyboardInset}px)`, maxHeight: `calc(100dvh - ${keyboardInset}px)`, flex: '0 0 auto' } : undefined}
       >
         {/* Persistent Exit Button (always visible) */}
         <div className="absolute top-3 left-3 z-[60] pointer-events-auto">
@@ -1558,7 +1641,7 @@ export const CinemaLiveRoom: React.FC<CinemaLiveRoomProps> = ({ roomId, roomData
                   {isCinemaFullscreenActive ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
                </Button>
                {canControl && (
-                  <Button variant="ghost" size="icon" onClick={() => setShowSettings(true)} className="text-white/90 hover:text-white hover:bg-white/10 rounded-full hidden md:flex h-9 w-9 border border-white/10 bg-black/20 backdrop-blur-md">
+                  <Button variant="ghost" size="icon" onClick={() => setShowSettings(true)} className="text-white/90 hover:text-white hover:bg-white/10 rounded-full flex h-9 w-9 border border-white/10 bg-black/20 backdrop-blur-md" title="Room Settings">
                      <Settings className="w-4 h-4" />
                   </Button>
                )}
